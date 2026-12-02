@@ -42,6 +42,13 @@ export interface ContextEnvironmentConfig {
     taskMemory: number;
     desiredCount: number;
     enableEcsExec: boolean;
+    /**
+     * CPU architecture of the Fargate tasks (app + sync worker) and of the image
+     * they run. Optional; unset means `ARM64` (Graviton). `X86_64` is the
+     * rollback. The image build workflows read the same key from cdk.json, so
+     * the image and the task definitions always agree.
+     */
+    cpuArchitecture?: 'ARM64' | 'X86_64';
   };
 
   app: {

@@ -13,6 +13,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as path from 'path';
 import { ContextEnvironmentConfig } from '../stack-config';
 import { APP_CONSTANTS, DATABASE_CONSTANTS, TAK_SERVER_CONSTANTS } from '../utils/constants';
+import { resolveCpuArchitecture, toRuntimePlatform } from '../utils/cpu-architecture';
 
 export interface AppServiceProps {
   envConfig: ContextEnvironmentConfig;
@@ -154,7 +155,9 @@ export class AppService extends Construct {
       cpu: envConfig.ecs.taskCpu,
       memoryLimitMiB: envConfig.ecs.taskMemory,
       executionRole,
-      taskRole
+      taskRole,
+      // Graviton (ARM64) by default; the image is built for the same architecture.
+      runtimePlatform: toRuntimePlatform(resolveCpuArchitecture(envConfig.ecs.cpuArchitecture))
     });
 
     // Part-1 plain environment (imported/local, non-secret).

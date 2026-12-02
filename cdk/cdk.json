@@ -34,7 +34,8 @@
         "taskCpu": 512,
         "taskMemory": 1024,
         "desiredCount": 1,
-        "enableEcsExec": true
+        "enableEcsExec": true,
+        "cpuArchitecture": "ARM64"
       },
       "app": {
         "deviceManagementEnabled": true,
@@ -65,7 +66,8 @@
         "taskCpu": 1024,
         "taskMemory": 2048,
         "desiredCount": 2,
-        "enableEcsExec": false
+        "enableEcsExec": false,
+        "cpuArchitecture": "ARM64"
       },
       "app": {
         "deviceManagementEnabled": true,

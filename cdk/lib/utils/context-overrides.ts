@@ -1,5 +1,6 @@
 import { App } from 'aws-cdk-lib';
 import { ContextEnvironmentConfig } from '../stack-config';
+import { resolveCpuArchitecture } from './cpu-architecture';
 
 /**
  * Reads a boolean CLI/context override, treating ONLY the exact string
@@ -56,7 +57,9 @@ export function applyContextOverrides(
       taskCpu: contextNumber(app, 'taskCpu', baseConfig.ecs.taskCpu),
       taskMemory: contextNumber(app, 'taskMemory', baseConfig.ecs.taskMemory),
       desiredCount: contextNumber(app, 'desiredCount', baseConfig.ecs.desiredCount),
-      enableEcsExec: contextBoolean(app, 'enableEcsExec', baseConfig.ecs.enableEcsExec)
+      enableEcsExec: contextBoolean(app, 'enableEcsExec', baseConfig.ecs.enableEcsExec),
+      // Validated: an unknown value throws rather than silently falling back.
+      cpuArchitecture: resolveCpuArchitecture(contextString(app, 'cpuArchitecture', baseConfig.ecs.cpuArchitecture ?? ''))
     },
     app: {
       ...baseConfig.app,

@@ -57,6 +57,21 @@ npm run deploy:prod    # Prod environment, build locally
 npm run deploy:dev -- --context usePreBuiltImages=false
 ```
 
+## CPU Architecture
+
+The Fargate tasks (web and sync worker) run on Graviton (`ARM64`) by default, and the image is built for the same architecture. The single source of truth is `ecs.cpuArchitecture` in `cdk/cdk.json` (per profile), which both the CDK stack and `scripts/github/resolve-arch.sh` read. Unset means `ARM64`.
+
+| Setting | Task definition | Image build | Runner | Image tag |
+|---------|-----------------|-------------|--------|-----------|
+| `ARM64` (default) | `ARM64` | `linux/arm64` | `ubuntu-24.04-arm` | `takteammanager-<hash>-arm64` |
+| `X86_64` | `X86_64` | `linux/amd64` | `ubuntu-latest` | `takteammanager-<hash>` |
+
+- The Dockerfile runs `npm ci` and `vite build` on the target architecture, so the image is built on a runner of that architecture, not under QEMU. The `resolve-arch` job in the build workflows picks the runner.
+- The `-arm64` tag suffix keeps an ARM64 image from sharing a tag with an older x86 image. The build skips a tag that already exists in ECR, so without the suffix an ARM64 deploy could be handed the x86 image and fail with `exec format error`.
+- **Rollback:** set `ecs.cpuArchitecture` to `X86_64` in `cdk.json` (or pass `--context cpuArchitecture=X86_64`). The next build produces an unsuffixed x86 image and the next deploy runs it.
+- **Manual deploys:** the architecture of the pre-built image and the `cpuArchitecture` of the deploy must match. Use the tag the build workflow printed for that architecture. A locally built image (no `usePreBuiltImages`) is cross-built for the configured architecture, which needs Docker `buildx` with QEMU/binfmt on an x86 machine.
+- **Demo** builds one image from the `dev-test` profile's architecture and deploys it under both the prod and dev-test profiles, so the demo workflow passes that value to every CDK command.
+
 ## Image Repository
 
 The pre-built image is stored in the ECR **artifacts** repository provisioned by BaseInfra and imported via CloudFormation exports - the stack does not create its own repository. The CI build step pushes `<ECR_ARTIFACTS_REPO>:<git-sha>` and the deploy step references that tag.

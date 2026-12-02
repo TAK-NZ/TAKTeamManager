@@ -11,6 +11,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { ContextEnvironmentConfig } from '../stack-config';
 import { DATABASE_CONSTANTS, TAK_SERVER_CONSTANTS } from '../utils/constants';
+import { resolveCpuArchitecture, toRuntimePlatform } from '../utils/cpu-architecture';
 
 /**
  * The Sync_Worker's own health server listens here (see
@@ -180,7 +181,9 @@ export class SyncWorkerService extends Construct {
       cpu: workerCpu,
       memoryLimitMiB: workerMemory,
       executionRole,
-      taskRole
+      taskRole,
+      // Graviton (ARM64) by default; the image is built for the same architecture.
+      runtimePlatform: toRuntimePlatform(resolveCpuArchitecture(envConfig.ecs.cpuArchitecture))
     });
 
     // Part-1 plain environment. Mirrors the app's non-secret env (DB,

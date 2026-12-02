@@ -30,6 +30,7 @@ import { OidcSetup } from './constructs/oidc-setup';
 import { AppService } from './constructs/app-service';
 import { SyncWorkerService } from './constructs/sync-worker-service';
 import { registerOutputs } from './outputs';
+import { resolveCpuArchitecture, toAssetPlatform } from './utils/cpu-architecture';
 
 export interface TakTeamManagerStackProps extends cdk.StackProps {
   environment: 'prod' | 'dev-test';
@@ -244,6 +245,8 @@ export class TakTeamManagerStack extends cdk.Stack {
       dockerImageAsset = new ecrAssets.DockerImageAsset(this, 'AppImage', {
         directory: path.join(__dirname, '../..'),
         file: 'Dockerfile',
+        // Same architecture as the task definitions (default ARM64/Graviton).
+        platform: toAssetPlatform(resolveCpuArchitecture(envConfig.ecs.cpuArchitecture)),
         exclude: ['cdk', 'node_modules', 'client/node_modules', '.git', 'cdk.out']
       });
     }
