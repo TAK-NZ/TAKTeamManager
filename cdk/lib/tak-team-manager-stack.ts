@@ -156,6 +156,10 @@ export class TakTeamManagerStack extends cdk.Stack {
     let takServerUrl: string | undefined;
     let takCertEnrollmentUrl: string | undefined;
     let takAdminCertSecret: secretsmanager.ISecret | undefined;
+    let takKeystorePassSecret: secretsmanager.ISecret | undefined;
+    // Temporary, Demo pipeline only: a TAK Server that still has its old PKI has no per-stack passphrase secret and keeps
+    // the default passphrase. Remove with the Demo flag day.
+    const takLegacyKeystorePass = [true, 'true'].includes(this.node.tryGetContext('takLegacyKeystorePass'));
     if (envConfig.app.deviceManagementEnabled) {
       takServerUrl = Fn.importValue(createTakImportValue(stackNameComponent, TAK_EXPORT_NAMES.TAK_SERVER_URL));
       takCertEnrollmentUrl = Fn.importValue(createTakImportValue(stackNameComponent, TAK_EXPORT_NAMES.TAK_CERT_ENROLLMENT));
@@ -164,6 +168,13 @@ export class TakTeamManagerStack extends cdk.Stack {
         'TakAdminCert',
         Fn.importValue(createTakImportValue(stackNameComponent, TAK_EXPORT_NAMES.TAK_ADMIN_CERT_SECRET_ARN))
       );
+      if (!takLegacyKeystorePass) {
+        takKeystorePassSecret = secretsmanager.Secret.fromSecretCompleteArn(
+          this,
+          'TakKeystorePass',
+          Fn.importValue(createTakImportValue(stackNameComponent, TAK_EXPORT_NAMES.TAK_KEYSTORE_PASS_SECRET_ARN))
+        );
+      }
     }
 
     // Resolved public URL for this app (one SPA, one origin). Built from the
@@ -262,6 +273,8 @@ export class TakTeamManagerStack extends cdk.Stack {
       takServerUrl,
       takCertEnrollmentUrl,
       takAdminCertSecret,
+      takKeystorePassSecret,
+      takLegacyKeystorePass,
       offlineMapsEnabled: envConfig.app.offlineMapsEnabled,
       mapDownloadsBucket,
       envConfigBucket,
@@ -305,6 +318,8 @@ export class TakTeamManagerStack extends cdk.Stack {
       takServerUrl,
       takCertEnrollmentUrl,
       takAdminCertSecret,
+      takKeystorePassSecret,
+      takLegacyKeystorePass,
       offlineMapsEnabled: envConfig.app.offlineMapsEnabled,
       mapDownloadsBucket,
       envConfigBucket,

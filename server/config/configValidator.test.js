@@ -224,11 +224,23 @@ describe('collectTakServerConfigIssues', () => {
     const env = buildValidBaseEnv({
       TAK_SERVER_URL: 'https://tak.example.com:8443',
       TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-      TAK_ADMIN_CERT_SECRET_ARN: 'arn:aws:secretsmanager:us-west-2:123456789012:secret:tak-admin-cert-abc123'
+      TAK_ADMIN_CERT_SECRET_ARN: 'arn:aws:secretsmanager:us-west-2:123456789012:secret:tak-admin-cert-abc123',
+      TAK_ADMIN_CERT_PASSPHRASE: 'test-passphrase'
       // deliberately NO TAK_API_* file-path vars, matching the CDK deployment
     });
     const issues = collectTakServerConfigIssues(env);
     expect(issues).toEqual([]);
+  });
+  it.each([undefined, '', '   '])('reports an issue when the source is secrets-manager and the passphrase is %j (no default)', (passphrase) => {
+    const env = buildValidBaseEnv({
+      TAK_SERVER_URL: 'https://tak.example.com:8443',
+      TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
+      TAK_ADMIN_CERT_SECRET_ARN: 'arn:aws:secretsmanager:us-west-2:123456789012:secret:tak-admin-cert-abc123',
+      ...(passphrase === undefined ? {} : { TAK_ADMIN_CERT_PASSPHRASE: passphrase })
+    });
+    const issues = collectTakServerConfigIssues(env);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(/TAK_ADMIN_CERT_PASSPHRASE is missing\/empty/);
   });
 
   it('reports a targeted issue when the source is secrets-manager but the ARN is missing/empty', () => {

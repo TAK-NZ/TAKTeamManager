@@ -97,9 +97,9 @@ const PRODUCTION_SECRET_VARS = [
 //   (a) a PKCS#12 bundle on disk: TAK_API_P12_PATH + TAK_API_P12_PASSPHRASE
 //   (b) a cert/key pair on disk:  TAK_API_CERT_PATH + TAK_API_KEY_PATH
 //   (c) a P12 in Secrets Manager: TAK_ADMIN_CERT_SOURCE=secrets-manager plus a
-//       non-empty TAK_ADMIN_CERT_SECRET_ARN (the P12 passphrase defaults to
-//       the well-known TAK value when TAK_ADMIN_CERT_PASSPHRASE is unset --
-//       see AdminCredentialLoader), so no passphrase var is required here.
+//       non-empty TAK_ADMIN_CERT_SECRET_ARN and a non-empty
+//       TAK_ADMIN_CERT_PASSPHRASE (no default: the passphrase is the per-stack
+//       keystore passphrase of TAK Server, see AdminCredentialLoader).
 // `TAK_CA_PATH` is optional in every case (Criterion 26.1 "MAY additionally
 // read an optional `TAK_CA_PATH`") and is therefore never required.
 //
@@ -315,8 +315,8 @@ function collectTakServerConfigIssues(env) {
   const hasP12Pair = missingP12.length === 0;
   const hasCertKeyPair = missingCertKey.length === 0;
   // Case (c): the credential comes from Secrets Manager. AdminCredentialLoader
-  // requires only a non-empty TAK_ADMIN_CERT_SECRET_ARN when the source is
-  // 'secrets-manager' (the passphrase defaults), and NEVER consults the
+  // requires a non-empty TAK_ADMIN_CERT_SECRET_ARN and TAK_ADMIN_CERT_PASSPHRASE
+  // when the source is 'secrets-manager' (no default passphrase), and NEVER consults the
   // file-path vars in that mode -- so their absence is expected and correct
   // here, not a misconfiguration.
   const adminCertSource = typeof env.TAK_ADMIN_CERT_SOURCE === 'string'
@@ -337,6 +337,14 @@ function collectTakServerConfigIssues(env) {
     issues.push(
       'TAK_SERVER_URL is configured and TAK_ADMIN_CERT_SOURCE is "secrets-manager", ' +
         'but TAK_ADMIN_CERT_SECRET_ARN is missing/empty'
+    );
+  } else if (
+    adminCertSource === TAK_ADMIN_CERT_SECRETS_MANAGER_SOURCE &&
+    !(typeof env.TAK_ADMIN_CERT_PASSPHRASE === 'string' && env.TAK_ADMIN_CERT_PASSPHRASE.trim().length > 0)
+  ) {
+    issues.push(
+      'TAK_SERVER_URL is configured and TAK_ADMIN_CERT_SOURCE is "secrets-manager", ' +
+        'but TAK_ADMIN_CERT_PASSPHRASE is missing/empty (there is no default passphrase)'
     );
   } else if (!hasP12Pair && !hasCertKeyPair && !hasSecretsManagerCredential) {
     issues.push(

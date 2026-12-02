@@ -42,8 +42,7 @@ const {
   convertP12ToPem,
   agentOptionsEqual,
   SOURCE_SECRETS_MANAGER,
-  SOURCE_FILE,
-  DEFAULT_P12_PASSPHRASE
+  SOURCE_FILE
 } = AdminCredentialLoader;
 
 /**
@@ -57,7 +56,8 @@ const {
  * directly and prove nothing.
  */
 const FIXTURE_P12_PATH = path.join(__dirname, 'fixtures', 'legacy-admin.p12');
-const FIXTURE_P12_PASSPHRASE = DEFAULT_P12_PASSPHRASE;
+// The fixture is exported with this passphrase; it is a test value only, the loader has no default
+const FIXTURE_P12_PASSPHRASE = 'atakatak';
 const FIXTURE_CERT_CN = 'takteammanager-test-admin';
 
 const SECRET_ARN =
@@ -293,7 +293,8 @@ describe('AdminCredentialLoader.load from secrets-manager (Requirements 2.2, 2.5
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider
     });
@@ -319,7 +320,8 @@ describe('AdminCredentialLoader.load from secrets-manager (Requirements 2.2, 2.5
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: `  ${SECRET_ARN}  `
+        TAK_ADMIN_CERT_SECRET_ARN: `  ${SECRET_ARN}  `,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider
     });
@@ -334,6 +336,7 @@ describe('AdminCredentialLoader.load from secrets-manager (Requirements 2.2, 2.5
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
         TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE,
         TAK_CA_PATH: fileFixtures.caPath
       },
       secretsProvider: makeSecretsProvider()
@@ -350,7 +353,8 @@ describe('AdminCredentialLoader.load from secrets-manager (Requirements 2.2, 2.5
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider()
     });
@@ -377,7 +381,8 @@ describe('AdminCredentialLoader.load from secrets-manager (Requirements 2.2, 2.5
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider(Buffer.alloc(0))
     });
@@ -433,16 +438,13 @@ describe('convertP12ToPem on a legacy-algorithm bundle (Requirements 2.5, 2.12)'
 });
 
 describe('AdminCredentialLoader P12_Passphrase resolution (Requirement 2.4)', () => {
-  it('defaults to atakatak when TAK_ADMIN_CERT_PASSPHRASE is unset', () => {
+  it('has no default: an unset TAK_ADMIN_CERT_PASSPHRASE is an error', () => {
     const loader = new AdminCredentialLoader({
       env: { TAK_ADMIN_CERT_SOURCE: 'secrets-manager' },
       secretsProvider: makeSecretsProvider()
     });
-
-    expect(DEFAULT_P12_PASSPHRASE).toBe('atakatak');
-    expect(loader.resolvePassphrase()).toBe('atakatak');
+    expect(() => loader.resolvePassphrase()).toThrow(/TAK_ADMIN_CERT_PASSPHRASE is not set/);
   });
-
   it('uses TAK_ADMIN_CERT_PASSPHRASE when set', () => {
     const loader = new AdminCredentialLoader({
       env: {
@@ -455,7 +457,7 @@ describe('AdminCredentialLoader P12_Passphrase resolution (Requirement 2.4)', ()
     expect(loader.resolvePassphrase()).toBe('rotated-passphrase');
   });
 
-  it('treats a blank override as unset and falls back to the default', () => {
+  it('treats a blank value as unset', () => {
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
@@ -463,10 +465,17 @@ describe('AdminCredentialLoader P12_Passphrase resolution (Requirement 2.4)', ()
       },
       secretsProvider: makeSecretsProvider()
     });
-
-    expect(loader.resolvePassphrase()).toBe(DEFAULT_P12_PASSPHRASE);
+    expect(() => loader.resolvePassphrase()).toThrow(/TAK_ADMIN_CERT_PASSPHRASE is not set/);
   });
-
+  it('fails before the secret is read when the passphrase is missing', async () => {
+    const secretsProvider = makeSecretsProvider();
+    const loader = new AdminCredentialLoader({
+      env: { TAK_ADMIN_CERT_SOURCE: 'secrets-manager', TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN },
+      secretsProvider
+    });
+    await expect(loader.load()).rejects.toThrow(/TAK_ADMIN_CERT_PASSPHRASE is not set/);
+    expect(secretsProvider.getSecretBinary).not.toHaveBeenCalled();
+  });
   // The default passphrase actually opens the fixture (which was exported
   // with `atakatak`), while an override is actually applied to the bundle --
   // so the override is wired through to the conversion, not merely returned
@@ -474,7 +483,8 @@ describe('AdminCredentialLoader P12_Passphrase resolution (Requirement 2.4)', ()
   it('opens the fixture with the default passphrase and fails with a wrong override', async () => {
     const env = {
       TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-      TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+      TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+      TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
     };
 
     const withDefault = new AdminCredentialLoader({
@@ -551,6 +561,7 @@ describe('AdminCredentialLoader.load from file (Requirement 2.9)', () => {
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
         TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE,
         TAK_API_P12_PATH: '/nonexistent/admin.p12',
         TAK_API_P12_PASSPHRASE: 'file-passphrase',
         TAK_API_CERT_PATH: '/nonexistent/client.pem',
@@ -639,7 +650,8 @@ describe('AdminCredentialLoader.refresh (Requirements 2.7, 2.10)', () => {
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider(),
       takServerService
@@ -668,7 +680,8 @@ describe('AdminCredentialLoader.refresh (Requirements 2.7, 2.10)', () => {
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider(),
       takServerService
@@ -731,7 +744,8 @@ describe('AdminCredentialLoader.refresh (Requirements 2.7, 2.10)', () => {
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider()
     });
@@ -745,7 +759,8 @@ describe('AdminCredentialLoader.refresh (Requirements 2.7, 2.10)', () => {
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider(),
       takServerService
@@ -985,7 +1000,8 @@ describe('AdminCredentialLoader trusts the admin P12 chain by default (SELF_SIGN
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider(p12)
     });
@@ -1006,7 +1022,8 @@ describe('AdminCredentialLoader trusts the admin P12 chain by default (SELF_SIGN
     const loader = new AdminCredentialLoader({
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
-        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN
+        TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE
       },
       secretsProvider: makeSecretsProvider() // single self-signed fixture
     });
@@ -1025,6 +1042,7 @@ describe('AdminCredentialLoader trusts the admin P12 chain by default (SELF_SIGN
       env: {
         TAK_ADMIN_CERT_SOURCE: 'secrets-manager',
         TAK_ADMIN_CERT_SECRET_ARN: SECRET_ARN,
+        TAK_ADMIN_CERT_PASSPHRASE: FIXTURE_P12_PASSPHRASE,
         TAK_CA_PATH: fileFixtures.caPath
       },
       secretsProvider: makeSecretsProvider(p12)

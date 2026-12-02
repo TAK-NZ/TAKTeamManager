@@ -50,6 +50,10 @@ export interface AppServiceProps {
   takServerUrl?: string;
   takCertEnrollmentUrl?: string;
   takAdminCertSecret?: secretsmanager.ISecret;
+  /** Passphrase of the admin P12: the per-stack TAK Server keystore passphrase (tak-infra export). */
+  takKeystorePassSecret?: secretsmanager.ISecret;
+  /** Temporary (Demo only): keep the default passphrase of an old TAK Server PKI instead of the secret. */
+  takLegacyKeystorePass?: boolean;
 
   // --- Optional: offline maps (base-infra map-downloads bucket) ---
   offlineMapsEnabled: boolean;
@@ -221,6 +225,12 @@ export class AppService extends Construct {
         // The app reads this secret itself via the AWS SDK (not an ECS secret,
         // since it is a binary P12 the app fetches at runtime).
         props.takAdminCertSecret.grantRead(taskRole);
+        // The passphrase is an ECS secret (never in the task definition); without it the loader fails closed.
+        if (props.takKeystorePassSecret) {
+          secrets.TAK_ADMIN_CERT_PASSPHRASE = ecs.Secret.fromSecretsManager(props.takKeystorePassSecret);
+        } else if (props.takLegacyKeystorePass) {
+          environment.TAK_ADMIN_CERT_PASSPHRASE = 'atakatak';
+        }
       }
       if (props.authentikAdminTokenSecret) {
         secrets.AUTHENTIK_ENROLLMENT_ADMIN_TOKEN = ecs.Secret.fromSecretsManager(props.authentikAdminTokenSecret);

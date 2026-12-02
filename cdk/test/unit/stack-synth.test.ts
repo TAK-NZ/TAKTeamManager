@@ -274,4 +274,39 @@ describe('TAK Server TLS identity wiring (device management)', () => {
       expect(env.some((e) => e.Name === 'TAK_SERVER_URL')).toBe(false);
     }
   });
+
+  // The passphrase of the admin P12 is the per-stack TAK Server keystore passphrase, an ECS secret, never a literal
+  function takContainers(extraContext: Record<string, unknown>) {
+    const { template } = synthTemplate('dev-test', extraContext);
+    const taskDefs = template.findResources('AWS::ECS::TaskDefinition');
+    return {
+      json: JSON.stringify(template.toJSON()),
+      containers: Object.values(taskDefs)
+        .flatMap((d) => (d as { Properties: { ContainerDefinitions: Array<Record<string, any>> } }).Properties.ContainerDefinitions)
+        .filter((c) => (c.Environment || []).some((e: { Name: string }) => e.Name === 'TAK_SERVER_URL'))
+    };
+  }
+
+  it('injects TAK_ADMIN_CERT_PASSPHRASE as an ECS secret from the TakInfra export on BOTH app and worker', () => {
+    const { containers, json } = takContainers({ deviceManagementEnabled: 'true' });
+    expect(containers.length).toBe(2);
+    for (const c of containers) {
+      const secret = (c.Secrets || []).find((x: { Name: string }) => x.Name === 'TAK_ADMIN_CERT_PASSPHRASE');
+      expect(secret).toBeDefined();
+      expect(JSON.stringify(secret.ValueFrom)).toContain('-TakInfra-TakKeystorePassSecretArn');
+      expect((c.Environment || []).map((e: { Name: string }) => e.Name)).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
+    }
+    expect(json).not.toContain('atakatak');
+  });
+
+  it('keeps the default passphrase only with the temporary takLegacyKeystorePass switch', () => {
+    const { containers, json } = takContainers({ deviceManagementEnabled: 'true', takLegacyKeystorePass: 'true' });
+    expect(containers.length).toBe(2);
+    for (const c of containers) {
+      const env = (c.Environment || []).find((e: { Name: string }) => e.Name === 'TAK_ADMIN_CERT_PASSPHRASE');
+      expect(env.Value).toBe('atakatak');
+      expect((c.Secrets || []).map((x: { Name: string }) => x.Name)).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
+    }
+    expect(json).not.toContain('TakKeystorePassSecretArn');
+  });
 });
