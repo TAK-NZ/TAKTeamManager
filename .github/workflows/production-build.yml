@@ -33,8 +33,25 @@ permissions:
   contents: read
 
 jobs:
-  build-image:
+  # Read the target CPU architecture from cdk/cdk.json (prod profile) and pick
+  # the runner that builds it natively. The Dockerfile has RUN steps (npm ci,
+  # vite build) that execute on the target architecture, so building arm64 on
+  # an x86 runner would mean QEMU emulation: slow and prone to native-binary
+  # install failures. Runs before the build job because `runs-on` cannot read
+  # step outputs of its own job.
+  resolve-arch:
     runs-on: ubuntu-latest
+    outputs:
+      runner: ${{ steps.arch.outputs.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Resolve CPU architecture and runner
+        id: arch
+        run: ./scripts/github/resolve-arch.sh prod >> $GITHUB_OUTPUT
+  build-image:
+    needs: resolve-arch
+    runs-on: ${{ needs.resolve-arch.outputs.runner }}
     environment: production
     outputs:
       image-tag: ${{ steps.tags.outputs.image-tag }}
@@ -76,19 +93,28 @@ jobs:
             exit 1
           fi
 
+          # CPU architecture from cdk/cdk.json (ecs.cpuArchitecture, default ARM64).
+          # The ARM64 tag carries an -arm64 suffix so it never matches an older
+          # x86 image already in ECR: the skip-if-exists check below would
+          # otherwise reuse the x86 image for an ARM64 deploy.
+          ARCH_OUT=$(./scripts/github/resolve-arch.sh prod)
+          ARCH_SUFFIX=$(echo "$ARCH_OUT" | sed -n 's/^suffix=//p')
+          PLATFORM=$(echo "$ARCH_OUT" | sed -n 's/^platform=//p')
           if [[ "${{ github.event.inputs.force_rebuild }}" == "true" ]]; then
             TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-            IMAGE_TAG="takteammanager-${CONTENT_SHA}-${TIMESTAMP}"
+            IMAGE_TAG="takteammanager-${CONTENT_SHA}${ARCH_SUFFIX}-${TIMESTAMP}"
           else
-            IMAGE_TAG="takteammanager-${CONTENT_SHA}"
+            IMAGE_TAG="takteammanager-${CONTENT_SHA}${ARCH_SUFFIX}"
           fi
 
           echo "ecr-repo-uri=$ECR_REPO_URI" >> $GITHUB_OUTPUT
           echo "ecr-repo-name=$ECR_REPO_NAME" >> $GITHUB_OUTPUT
           echo "image-tag=$IMAGE_TAG" >> $GITHUB_OUTPUT
+          echo "platform=$PLATFORM" >> $GITHUB_OUTPUT
           echo "Using ECR repository: $ECR_REPO_URI"
           echo "Content hash: $CONTENT_SHA"
           echo "Building image with tag: $IMAGE_TAG"
+          echo "Platform: $PLATFORM"
 
       - name: Login to Amazon ECR
         run: |
@@ -110,7 +136,7 @@ jobs:
             docker buildx build \
               -f Dockerfile \
               --no-cache \
-              --platform linux/amd64 \
+              --platform ${{ steps.tags.outputs.platform }} \
               --output type=docker \
               --provenance=false \
               -t ${{ steps.tags.outputs.ecr-repo-uri }}:${{ steps.tags.outputs.image-tag }} \

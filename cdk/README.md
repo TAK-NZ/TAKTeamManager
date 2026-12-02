@@ -65,6 +65,11 @@ By default the image is built locally from the repo-root `Dockerfile` via a CDK
 `--context imageTag=<tag>`) to instead pull from the base-infra artifacts ECR
 repo.
 
+The tasks and the image run on Graviton (`ARM64`) by default. Set
+`ecs.cpuArchitecture` in `cdk.json` or pass `--context cpuArchitecture=X86_64`
+to roll back; the pre-built image must be built for the same architecture (see
+`docs/DOCKER_IMAGE_STRATEGY.md`).
+
 ## Usage
 
 ```bash
