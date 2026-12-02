@@ -61,6 +61,10 @@ export interface SyncWorkerServiceProps {
   takServerUrl?: string;
   takCertEnrollmentUrl?: string;
   takAdminCertSecret?: secretsmanager.ISecret;
+  /** Passphrase of the admin P12: the per-stack TAK Server keystore passphrase (tak-infra export). */
+  takKeystorePassSecret?: secretsmanager.ISecret;
+  /** Temporary (Demo only): keep the default passphrase of an old TAK Server PKI instead of the secret. */
+  takLegacyKeystorePass?: boolean;
 
   // --- Optional: offline maps ---
   offlineMapsEnabled: boolean;
@@ -241,6 +245,12 @@ export class SyncWorkerService extends Construct {
         // (not an ECS env secret). Grant read; the loader uses the AWS SDK
         // directly for the P12 regardless of SECRETS_PROVIDER.
         props.takAdminCertSecret.grantRead(taskRole);
+        // The passphrase is an ECS secret (never in the task definition); without it the loader fails closed.
+        if (props.takKeystorePassSecret) {
+          secrets.TAK_ADMIN_CERT_PASSPHRASE = ecs.Secret.fromSecretsManager(props.takKeystorePassSecret);
+        } else if (props.takLegacyKeystorePass) {
+          environment.TAK_ADMIN_CERT_PASSPHRASE = 'atakatak';
+        }
       }
       if (props.authentikAdminTokenSecret) {
         secrets.AUTHENTIK_ENROLLMENT_ADMIN_TOKEN = ecs.Secret.fromSecretsManager(props.authentikAdminTokenSecret);

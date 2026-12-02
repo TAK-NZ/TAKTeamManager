@@ -49,13 +49,6 @@ const logger = require('../config/logger').createLogger('AdminCredentialLoader')
 const SOURCE_SECRETS_MANAGER = 'secrets-manager';
 const SOURCE_FILE = 'file';
 
-/**
- * P12_Passphrase default (Requirement 2.4): the well-known TAK value used
- * when `TAK_ADMIN_CERT_PASSPHRASE` is not configured. Treated as sensitive
- * and never logged, like any configured override.
- */
-const DEFAULT_P12_PASSPHRASE = 'atakatak';
-
 class AdminCredentialLoader {
   /**
    * @param {Object} [options]
@@ -289,6 +282,8 @@ class AdminCredentialLoader {
       );
     }
 
+    // Fail closed before the secret is read: no default passphrase exists
+    const passphrase = this.resolvePassphrase();
     const bundle = await this.secretsProvider.getSecretBinary(secretId.trim());
     if (!Buffer.isBuffer(bundle) || bundle.length === 0) {
       throw new Error(
@@ -296,7 +291,7 @@ class AdminCredentialLoader {
       );
     }
 
-    const { cert, key, caChain } = convertP12ToPem(bundle, this.resolvePassphrase());
+    const { cert, key, caChain } = convertP12ToPem(bundle, passphrase);
 
     const agentOptions = { cert, key };
 
@@ -320,13 +315,13 @@ class AdminCredentialLoader {
   }
 
   /**
-   * Requirement 2.4: resolves P12_Passphrase -- `TAK_ADMIN_CERT_PASSPHRASE`
-   * when it is set to a non-empty value, otherwise the `atakatak` default.
+   * Requirement 2.4: resolves P12_Passphrase from `TAK_ADMIN_CERT_PASSPHRASE`.
    *
-   * A blank/whitespace-only override is treated as unset rather than as a
-   * genuine empty passphrase, matching how every other optional string env var
-   * in this codebase is interpreted. The returned value is sensitive and is
-   * never logged (Requirement 2.11).
+   * There is no default. The passphrase is the per-stack keystore passphrase of
+   * TAK Server, which the CDK injects as an ECS secret; a missing, empty or
+   * blank value is a configuration error, so the load fails closed instead of
+   * trying a well-known value. The returned value is sensitive and is never
+   * logged (Requirement 2.11), and neither is it part of any error message.
    *
    * @returns {string}
    */
@@ -335,9 +330,11 @@ class AdminCredentialLoader {
     if (typeof configured === 'string' && configured.trim().length > 0) {
       return configured;
     }
-    return DEFAULT_P12_PASSPHRASE;
+    throw new Error(
+      'AdminCredentialLoader: TAK_ADMIN_CERT_SOURCE is "secrets-manager" but ' +
+        'TAK_ADMIN_CERT_PASSPHRASE is not set'
+    );
   }
-
   /**
    * @returns {import('https').AgentOptions | null} the currently-cached
    *   Admin_Credential as `https.Agent` options, or `null` when `load()` has
@@ -580,4 +577,3 @@ module.exports.convertP12ToPem = convertP12ToPem;
 module.exports.agentOptionsEqual = agentOptionsEqual;
 module.exports.SOURCE_SECRETS_MANAGER = SOURCE_SECRETS_MANAGER;
 module.exports.SOURCE_FILE = SOURCE_FILE;
-module.exports.DEFAULT_P12_PASSPHRASE = DEFAULT_P12_PASSPHRASE;

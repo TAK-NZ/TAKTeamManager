@@ -45,7 +45,9 @@ export const TAK_EXPORT_NAMES = {
   /** Public client-dialable enrollment host on :8446 -> TAK_SERVER_ENROLLMENT_URL. */
   TAK_CERT_ENROLLMENT: 'TakCertEnrollment',
   /** Admin P12 credential secret ARN -> TAK_ADMIN_CERT_SECRET_ARN. */
-  TAK_ADMIN_CERT_SECRET_ARN: 'TakAdminCertSecretArn'
+  TAK_ADMIN_CERT_SECRET_ARN: 'TakAdminCertSecretArn',
+  /** Per-stack keystore passphrase secret ARN (the passphrase of the admin P12) -> TAK_ADMIN_CERT_PASSPHRASE. */
+  TAK_KEYSTORE_PASS_SECRET_ARN: 'TakKeystorePassSecretArn'
 } as const;
 
 export function createBaseImportValue(stackNameComponent: string, exportName: string): string {

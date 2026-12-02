@@ -15,6 +15,10 @@ name: Demo Testing Pipeline
 # TAK-Prod-BaseInfra that does not exist in the demo account. The revert uses
 # the same stackName override with the dev-test profile, so it targets the very
 # same stack it just deployed and only swaps the profile.
+#
+# Every CDK command also passes --context takLegacyKeystorePass=true: the Demo TAK Server still has its old PKI, with
+# no per-stack keystore passphrase secret to import, so the admin P12 keeps the default passphrase. Remove it after
+# the Demo flag day.
 
 on:
   push:
@@ -73,7 +77,7 @@ jobs:
 
       - name: Validate CDK Synthesis (Prod Profile, Demo Stack Name)
         working-directory: cdk
-        run: npm run cdk synth -- --context envType=prod --context stackName=${{ vars.DEMO_STACK_NAME }}
+        run: npm run cdk synth -- --context takLegacyKeystorePass=true --context envType=prod --context stackName=${{ vars.DEMO_STACK_NAME }}
 
       - name: Validate Change Set
         env:
@@ -130,7 +134,7 @@ jobs:
 
       - name: Deploy Demo with Prod Profile
         working-directory: cdk
-        run: npm run cdk deploy -- --context envType=prod --context stackName=${{ vars.DEMO_STACK_NAME }} --context usePreBuiltImages=true --context imageTag=${{ needs.build-image.outputs.image-tag }} --context useS3TAKTeamManagerConfigFile=true ${{ steps.db-config.outputs.db-context }} --require-approval never
+        run: npm run cdk deploy -- --context takLegacyKeystorePass=true --context envType=prod --context stackName=${{ vars.DEMO_STACK_NAME }} --context usePreBuiltImages=true --context imageTag=${{ needs.build-image.outputs.image-tag }} --context useS3TAKTeamManagerConfigFile=true ${{ steps.db-config.outputs.db-context }} --require-approval never
 
       - name: Wait for Testing Period
         run: sleep ${{ vars.DEMO_TEST_DURATION || '300' }}
@@ -170,8 +174,8 @@ jobs:
 
       - name: Validate CDK Synthesis (Dev-Test Profile, Demo Stack Name)
         working-directory: cdk
-        run: npm run cdk synth -- --context envType=dev-test --context stackName=${{ vars.DEMO_STACK_NAME }}
+        run: npm run cdk synth -- --context takLegacyKeystorePass=true --context envType=dev-test --context stackName=${{ vars.DEMO_STACK_NAME }}
 
       - name: Revert Demo to Dev-Test Profile
         working-directory: cdk
-        run: npm run cdk deploy -- --context envType=dev-test --context stackName=${{ vars.DEMO_STACK_NAME }} --context usePreBuiltImages=true --context imageTag=${{ needs.deploy-and-test.outputs.image-tag }} --context useS3TAKTeamManagerConfigFile=true --require-approval never
+        run: npm run cdk deploy -- --context takLegacyKeystorePass=true --context envType=dev-test --context stackName=${{ vars.DEMO_STACK_NAME }} --context usePreBuiltImages=true --context imageTag=${{ needs.deploy-and-test.outputs.image-tag }} --context useS3TAKTeamManagerConfigFile=true --require-approval never

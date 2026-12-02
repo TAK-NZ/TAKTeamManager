@@ -114,7 +114,7 @@ Everything imported from another stack, or managed by this stack itself.
 | Database | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | This stack's own Aurora + the secret RDS generates |
 | Generated secrets | `JWT_SECRET`, `JWT_EXPIRES_IN`, `CREDENTIAL_ENCRYPTION_KEY` | Synthesized by this stack; no human chooses the value |
 | App hostnames | `APP_URL`, `FRONTEND_URL` | This stack's own ALB/Route 53 |
-| TAK Server *(optional)* | `TAK_SERVER_URL`, `TAK_SERVER_ENROLLMENT_URL`, `TAK_SERVER_TLS_SERVERNAME`, `TAK_CA_PATH`, `TAK_ADMIN_CERT_SOURCE`, `TAK_ADMIN_CERT_SECRET_ARN` | Imported from tak-infra when device management is on |
+| TAK Server *(optional)* | `TAK_SERVER_URL`, `TAK_SERVER_ENROLLMENT_URL`, `TAK_SERVER_TLS_SERVERNAME`, `TAK_CA_PATH`, `TAK_ADMIN_CERT_SOURCE`, `TAK_ADMIN_CERT_SECRET_ARN`, `TAK_ADMIN_CERT_PASSPHRASE` | Imported from tak-infra when device management is on. The passphrase is the per-stack keystore passphrase (an ECS secret from the export `TakKeystorePassSecretArn`); there is no default, and the app does not start without it |
 | CloudTAK *(optional)* | `CLOUDTAK_URL` | CDK context shared with CloudTAK's stack |
 | Secrets provider | `SECRETS_PROVIDER`, `AWS_REGION` | Deployment mode |
 | Runtime | `PORT`, `NODE_ENV`, `TRUSTED_PROXY_HOPS` | Known to this stack at synth time |
