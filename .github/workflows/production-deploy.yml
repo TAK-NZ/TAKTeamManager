@@ -15,12 +15,6 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      force_deploy:
-        description: 'Force deployment without tag'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   id-token: write
@@ -57,15 +51,17 @@ jobs:
             echo "✅ CDK already bootstrapped"
           fi
 
+      - name: Synthesize Production Template
+        # The change set is made from this template (cdk/cdk.out), so it has to be the one that gets
+        # deployed: same profile, stack name and image tag as the deploy step below.
+        working-directory: cdk
+        run: npm run cdk synth -- --context envType=prod --context stackName=${{ vars.PROD_STACK_NAME }} --context usePreBuiltImages=true --context imageTag=${{ needs.build-image.outputs.image-tag }} --context useS3TAKTeamManagerConfigFile=true
       - name: Validate Production Change Set
+        # Blocks the deploy when a resource would be deleted or replaced, unless its logical ID is listed
+        # in .github/accepted-deletes.txt (changed through a reviewed pull request).
         env:
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-        run: |
-          if [[ "$COMMIT_MSG" == *"[force-deploy]"* ]]; then
-            echo "🚨 Force deploy detected - skipping change set validation"
-          else
-            ./scripts/github/validate-changeset.sh TAK-${{ vars.PROD_STACK_NAME }}-TAKTeamManager
-          fi
+          BLOCK_REPLACEMENTS: 'true'
+        run: ./scripts/github/validate-changeset.sh TAK-${{ vars.PROD_STACK_NAME }}-TAKTeamManager
 
       - name: Deploy Production
         working-directory: cdk

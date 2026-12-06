@@ -1,17 +1,15 @@
 name: Test CDK code
 
 # Runs the CDK stack's own TypeScript compile check and unit tests. Callable by
-# the deploy pipelines (workflow_call) and also on its own for pushes/PRs to
-# main. This is SEPARATE from the repo-root `ci.yml`, which covers the
+# the deploy pipelines (workflow_call) and also on its own for pull requests to
+# main. There is no push trigger: every push to main runs Demo Deployment, which
+# calls this workflow. This is SEPARATE from the repo-root `ci.yml`, which covers the
 # application (server + client) test suites and dependency audit; this workflow
 # is only the `cdk/` infrastructure code.
 #
 # Does not run for draft pull requests.
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main

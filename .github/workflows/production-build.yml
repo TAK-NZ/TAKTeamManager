@@ -5,10 +5,9 @@ name: Build and Push Docker Image - Production
 # for the production environment. Same content-hash tagging and skip-if-exists
 # behaviour as the demo build; both ECS services (app + sync worker) run it.
 
+# Called by Production Deployment, which runs on version tags, and runnable by hand. There is no tag
+# trigger of its own: it would build the same image a second time, at the same time.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_call:
     inputs:
       force_rebuild:
