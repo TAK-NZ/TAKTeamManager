@@ -36,6 +36,7 @@ if [ "$TEMPLATE_SIZE" -gt 51200 ]; then
     echo "📤 Template is large ($TEMPLATE_SIZE bytes), uploading to S3..."
     
     # Get CDK bootstrap bucket
+    # shellcheck disable=SC2016 # the backticks belong to the JMESPath literal
     CDK_BUCKET=$(aws cloudformation describe-stacks \
         --stack-name CDKToolkit \
         --query 'Stacks[0].Outputs[?OutputKey==`BucketName`].OutputValue' \
@@ -47,13 +48,13 @@ if [ "$TEMPLATE_SIZE" -gt 51200 ]; then
     fi
     
     # Upload template
-    TEMPLATE_KEY="changeset-validation/$(basename $TEMPLATE_FILE)"
+    TEMPLATE_KEY="changeset-validation/$(basename "$TEMPLATE_FILE")"
     aws s3 cp "$TEMPLATE_FILE" "s3://$CDK_BUCKET/$TEMPLATE_KEY"
     TEMPLATE_URL="https://s3.amazonaws.com/$CDK_BUCKET/$TEMPLATE_KEY"
     
-    TEMPLATE_PARAM="--template-url $TEMPLATE_URL"
+    TEMPLATE_ARGS=(--template-url "$TEMPLATE_URL")
 else
-    TEMPLATE_PARAM="--template-body file://$TEMPLATE_FILE"
+    TEMPLATE_ARGS=(--template-body "file://$TEMPLATE_FILE")
 fi
 
 # Create changeset
@@ -61,14 +62,14 @@ CHANGESET_NAME="github-actions-$(date +%s)"
 aws cloudformation create-change-set \
     --stack-name "$STACK_NAME" \
     --change-set-name "$CHANGESET_NAME" \
-    $TEMPLATE_PARAM \
+    "${TEMPLATE_ARGS[@]}" \
     --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
     --change-set-type UPDATE
 
 # Wait for changeset creation and check status
 echo "⏳ Waiting for changeset creation..."
 STATUS=""
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
     STATUS=$(aws cloudformation describe-change-set \
         --stack-name "$STACK_NAME" \
         --change-set-name "$CHANGESET_NAME" \
@@ -100,6 +101,7 @@ fi
 # Get changeset details. CloudFormation names a deleted resource Action "Remove" (under ResourceChange).
 # With BLOCK_REPLACEMENTS=true, a resource that is replaced (Replacement "True") counts as well: a replacement
 # deletes the old resource, with the data it holds. It is off by default.
+# shellcheck disable=SC2016 # the backticks belong to the JMESPath literals
 if [ "${BLOCK_REPLACEMENTS:-false}" = "true" ]; then
     CHANGE_QUERY='Changes[?ResourceChange.Action==`Remove` || ResourceChange.Replacement==`True`]'
     # An ECS task definition is immutable: any change, including a new image tag, makes CloudFormation replace it
