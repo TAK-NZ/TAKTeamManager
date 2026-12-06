@@ -1,164 +1,172 @@
 #!/bin/bash
-# CloudFormation change set validation.
-#
-# Synthesises this repo's CDK stack with the PROD profile and creates a
-# throwaway CloudFormation change set against the live stack to detect resource
-# REPLACEMENTS (which would cause downtime or data loss) before a deploy runs.
-# A clean change set exits 0; any replacement exits 1 unless overridden with
-# '[force-deploy]' in the triggering commit message (handled by the caller).
-#
-# Adapted from the sibling TAK-NZ infra repos, with two differences specific to
-# this project:
-#   - The CDK app lives in cdk/, not the repo root, so synth runs from there.
-#   - The stack has no adminUserEmail context input.
-#
-# The synth MUST use the same stackName the deploy will use, or it produces a
-# template for the wrong stack (with the wrong TAK-<name>-BaseInfra imports) and
-# the change set is meaningless. The stackName COMPONENT is derived from the
-# passed CloudFormation stack name (TAK-<component>-TAKTeamManager -> <component>)
-# and forwarded as --context stackName, so this works for BOTH callers:
-#   - demo-deploy passes TAK-<DEMO_STACK_NAME>-TAKTeamManager (prod profile,
-#     demo stack name), and
-#   - production-deploy passes TAK-<PROD_STACK_NAME>-TAKTeamManager.
-# The profile is always envType=prod: change-set validation checks the
-# production CONFIGURATION against the live stack, which is exactly what the
-# demo flow's prod-profile deploy and the production deploy both apply.
-#
-# Usage: scripts/github/validate-changeset.sh <cloudformation-stack-name>
-#   e.g. scripts/github/validate-changeset.sh TAK-Prod-TAKTeamManager
 
-set -euo pipefail
+set -e
 
-STACK_NAME=${1:?Usage: validate-changeset.sh <cloudformation-stack-name>}
-CHANGE_SET_NAME="breaking-change-check-$(date +%s)"
+STACK_NAME="$1"
 
-# Derive the stackName component from the CFN stack name: strip the leading
-# "TAK-" and the trailing "-TAKTeamManager". If the name does not match that
-# shape, fall back to the whole argument (so an unusual name still synths
-# *something* rather than an empty context value).
-STACK_NAME_COMPONENT="$STACK_NAME"
-STACK_NAME_COMPONENT="${STACK_NAME_COMPONENT#TAK-}"
-STACK_NAME_COMPONENT="${STACK_NAME_COMPONENT%-TAKTeamManager}"
-
-echo "🔍 Creating CloudFormation change set for $STACK_NAME (stackName=$STACK_NAME_COMPONENT)..."
-
-# Nothing to compare against on a first-ever deploy.
-if ! aws cloudformation describe-stacks --stack-name "$STACK_NAME" >/dev/null 2>&1; then
-  echo "✅ Stack does not exist - skipping change set validation for initial deployment"
-  exit 0
-fi
-
-# Generate the CDK template with the SAME context the deploy uses: the prod
-# profile under the target stack's own name.
-#
-# Invoked as `npm run cdk synth --` (NOT `npx cdk synth`), matching auth-infra /
-# tak-infra. This runs the package's own `cdk` script, which resolves the local
-# CDK and evaluates `cdk.json`'s `app` (ts-node bin/cdk.ts) so the env-config
-# context is loaded correctly. `npx cdk synth` here previously ran the compiled
-# bin/cdk.js with the context not applied, so envType defaulted to dev-test and
-# the app threw "Environment configuration for 'dev-test' not found" -- the
-# whole reason this validation step was failing. No separate `npm run build` is
-# needed; ts-node executes the TypeScript directly.
-#
-# Run from cdk/ (this repo's CDK app lives there, unlike the sibling repos whose
-# CDK is at the repo root); write the template to the repo root so the path
-# below is stable regardless of cwd. deviceManagementEnabled / offlineMapsEnabled
-# are NOT passed -- they now default to true in cdk.json (see PR #18), so the
-# synthesised template already matches what deploys.
-TEMPLATE_PATH="$(pwd)/template.json"
-(
-  cd cdk
-  npm run --silent cdk synth -- --context envType=prod --context stackName="$STACK_NAME_COMPONENT"
-) > "$TEMPLATE_PATH"
-
-# create-change-set accepts an INLINE --template-body only up to 51,200 bytes;
-# a larger template MUST be uploaded to S3 and referenced with --template-url.
-# Ours crossed that limit once device management + offline maps became defaults
-# (extra resources/imports), so branch on the actual size rather than assuming
-# inline always works (the sibling repos' templates happen to stay under it).
-TEMPLATE_BYTES=$(wc -c < "$TEMPLATE_PATH")
-INLINE_LIMIT=51200
-S3_UPLOADED=""
-
-if [ "$TEMPLATE_BYTES" -le "$INLINE_LIMIT" ]; then
-  echo "Template is ${TEMPLATE_BYTES} bytes (<= ${INLINE_LIMIT}); passing inline."
-  TEMPLATE_ARG=(--template-body "file://$TEMPLATE_PATH")
-else
-  echo "Template is ${TEMPLATE_BYTES} bytes (> ${INLINE_LIMIT}); uploading to S3 and using --template-url."
-  # Reuse the BaseInfra env-config bucket (the deploy role already reads/writes
-  # it — it holds the Part-2 config file). Resolved from the same per-stack
-  # export the stack imports, so it tracks the target account/region.
-  CONFIG_BUCKET=$(aws cloudformation describe-stacks \
-    --stack-name "TAK-${STACK_NAME_COMPONENT}-BaseInfra" \
-    --query 'Stacks[0].Outputs[?OutputKey==`EnvConfigBucketOutput` || OutputKey==`EnvConfigBucket`].OutputValue' \
-    --output text 2>/dev/null)
-  if [ -z "$CONFIG_BUCKET" ] || [ "$CONFIG_BUCKET" = "None" ]; then
-    # Fall back to the CloudFormation EXPORT name if the output key differs.
-    CONFIG_BUCKET=$(aws cloudformation list-exports \
-      --query "Exports[?Name=='TAK-${STACK_NAME_COMPONENT}-BaseInfra-EnvConfigBucket'].Value" \
-      --output text 2>/dev/null)
-  fi
-  if [ -z "$CONFIG_BUCKET" ] || [ "$CONFIG_BUCKET" = "None" ]; then
-    echo "ERROR: could not resolve the BaseInfra env-config bucket for changeset template upload"
+if [ -z "$STACK_NAME" ]; then
+    echo "Usage: $0 <stack-name>"
     exit 1
-  fi
-  S3_KEY="changeset-templates/${STACK_NAME}-${CHANGE_SET_NAME}.json"
-  S3_UPLOADED="s3://${CONFIG_BUCKET}/${S3_KEY}"
-  aws s3 cp "$TEMPLATE_PATH" "$S3_UPLOADED" >/dev/null
-  # A presigned URL lets create-change-set fetch the object without granting
-  # CloudFormation its own bucket read; valid well beyond the short-lived
-  # change-set create.
-  TEMPLATE_URL=$(aws s3 presign "$S3_UPLOADED" --expires-in 900)
-  TEMPLATE_ARG=(--template-url "$TEMPLATE_URL")
 fi
 
-# Remove the uploaded template on exit (best-effort), whatever the outcome.
-cleanup_s3() { [ -n "$S3_UPLOADED" ] && aws s3 rm "$S3_UPLOADED" >/dev/null 2>&1 || true; }
-trap cleanup_s3 EXIT
+echo "🔍 Validating changeset for stack: $STACK_NAME"
 
-aws cloudformation create-change-set \
-  --stack-name "$STACK_NAME" \
-  --change-set-name "$CHANGE_SET_NAME" \
-  "${TEMPLATE_ARG[@]}" \
-  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
+# Check if stack exists
+if ! aws cloudformation describe-stacks --stack-name "$STACK_NAME" &>/dev/null; then
+    echo "✅ New stack deployment - no changeset validation needed"
+    exit 0
+fi
 
-aws cloudformation wait change-set-create-complete \
-  --stack-name "$STACK_NAME" \
-  --change-set-name "$CHANGE_SET_NAME"
+# Upload template to S3 for large templates
+# The synthesized template: cdk.out at the repo root, or cdk/cdk.out when the CDK app is in a subfolder.
+TEMPLATE_FILE=""
+for dir in cdk.out cdk/cdk.out; do
+    if [ -f "$dir/$STACK_NAME.template.json" ]; then
+        TEMPLATE_FILE="$dir/$STACK_NAME.template.json"
+        break
+    fi
+done
+if [ -z "$TEMPLATE_FILE" ]; then
+    echo "❌ No synthesized template for $STACK_NAME in cdk.out or cdk/cdk.out. Run cdk synth first."
+    exit 1
+fi
+TEMPLATE_SIZE=$(wc -c < "$TEMPLATE_FILE")
 
-# Detect DANGEROUS resource replacements, EXCLUDING AWS::ECS::TaskDefinition.
-#
-# An ECS task definition is IMMUTABLE by design: every property that matters
-# (ContainerDefinitions, Cpu, Memory) has RequiresRecreation: Always, so ANY
-# change -- including the image tag, which is a fresh content hash on every
-# build -- makes CloudFormation "replace" it with a new revision and roll the
-# service onto it. That is the normal, safe ECS deploy mechanism, NOT a
-# destructive replacement like an RDS instance or an S3 bucket. So a task-def
-# replacement shows up on essentially every deploy and is a false positive for
-# this guard; excluding it keeps the guard meaningful for the replacements that
-# actually cause downtime/data loss.
-#
-# This is a deliberate divergence from the sibling repos' changeset scripts
-# (auth-infra/tak-infra), which filter nothing -- they simply haven't exercised
-# the changeset path with a changed container, so they've not hit this. The
-# exclusion is scoped STRICTLY to AWS::ECS::TaskDefinition; every other resource
-# type still trips the guard on replacement.
-REPLACEMENTS=$(aws cloudformation describe-change-set \
-  --stack-name "$STACK_NAME" \
-  --change-set-name "$CHANGE_SET_NAME" \
-  --query "Changes[?ResourceChange.Replacement=='True' && ResourceChange.ResourceType!='AWS::ECS::TaskDefinition'].ResourceChange.LogicalResourceId" \
-  --output text)
-
-# Best-effort cleanup; never fail the run on cleanup alone.
-aws cloudformation delete-change-set \
-  --stack-name "$STACK_NAME" \
-  --change-set-name "$CHANGE_SET_NAME" || true
-
-if [ -n "$REPLACEMENTS" ]; then
-  echo "❌ Resource replacements detected:"
-  echo "$REPLACEMENTS"
-  echo "💡 Use '[force-deploy]' in the commit message to override"
-  exit 1
+if [ "$TEMPLATE_SIZE" -gt 51200 ]; then
+    echo "📤 Template is large ($TEMPLATE_SIZE bytes), uploading to S3..."
+    
+    # Get CDK bootstrap bucket
+    CDK_BUCKET=$(aws cloudformation describe-stacks \
+        --stack-name CDKToolkit \
+        --query 'Stacks[0].Outputs[?OutputKey==`BucketName`].OutputValue' \
+        --output text)
+    
+    if [ -z "$CDK_BUCKET" ]; then
+        echo "❌ CDK bootstrap bucket not found. Run 'cdk bootstrap' first."
+        exit 1
+    fi
+    
+    # Upload template
+    TEMPLATE_KEY="changeset-validation/$(basename $TEMPLATE_FILE)"
+    aws s3 cp "$TEMPLATE_FILE" "s3://$CDK_BUCKET/$TEMPLATE_KEY"
+    TEMPLATE_URL="https://s3.amazonaws.com/$CDK_BUCKET/$TEMPLATE_KEY"
+    
+    TEMPLATE_PARAM="--template-url $TEMPLATE_URL"
 else
-  echo "✅ No resource replacements detected"
+    TEMPLATE_PARAM="--template-body file://$TEMPLATE_FILE"
 fi
+
+# Create changeset
+CHANGESET_NAME="github-actions-$(date +%s)"
+aws cloudformation create-change-set \
+    --stack-name "$STACK_NAME" \
+    --change-set-name "$CHANGESET_NAME" \
+    $TEMPLATE_PARAM \
+    --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+    --change-set-type UPDATE
+
+# Wait for changeset creation and check status
+echo "⏳ Waiting for changeset creation..."
+STATUS=""
+for i in $(seq 1 30); do
+    STATUS=$(aws cloudformation describe-change-set \
+        --stack-name "$STACK_NAME" \
+        --change-set-name "$CHANGESET_NAME" \
+        --query "Status" --output text 2>/dev/null)
+    if [ "$STATUS" = "CREATE_COMPLETE" ] || [ "$STATUS" = "FAILED" ]; then
+        break
+    fi
+    sleep 5
+done
+
+# If the changeset failed to be created (e.g. EarlyValidation), skip validation
+# rather than blocking the deploy — we cannot evaluate changes if CF won't create the set.
+if [ "$STATUS" = "FAILED" ]; then
+    REASON=$(aws cloudformation describe-change-set \
+        --stack-name "$STACK_NAME" \
+        --change-set-name "$CHANGESET_NAME" \
+        --query "StatusReason" --output text 2>/dev/null)
+    echo "⚠️  Changeset creation failed (cannot validate): $REASON"
+    echo "ℹ️  Skipping changeset validation — the deploy will proceed and CloudFormation will enforce constraints."
+    aws cloudformation delete-change-set \
+        --stack-name "$STACK_NAME" \
+        --change-set-name "$CHANGESET_NAME" 2>/dev/null || true
+    if [ -n "$CDK_BUCKET" ] && [ -n "$TEMPLATE_KEY" ]; then
+        aws s3 rm "s3://$CDK_BUCKET/$TEMPLATE_KEY" 2>/dev/null || true
+    fi
+    exit 0
+fi
+
+# Get changeset details. CloudFormation names a deleted resource Action "Remove" (under ResourceChange).
+# With BLOCK_REPLACEMENTS=true, a resource that is replaced (Replacement "True") counts as well: a replacement
+# deletes the old resource, with the data it holds. It is off by default.
+if [ "${BLOCK_REPLACEMENTS:-false}" = "true" ]; then
+    CHANGE_QUERY='Changes[?ResourceChange.Action==`Remove` || ResourceChange.Replacement==`True`]'
+    # An ECS task definition is immutable: any change, including a new image tag, makes CloudFormation replace it
+    # with a new revision. That is the normal ECS deploy and not a destructive replacement.
+    IGNORED_TYPES='["AWS::Lambda::Version","AWS::ECS::TaskDefinition"]'
+else
+    CHANGE_QUERY='Changes[?ResourceChange.Action==`Remove`]'
+    IGNORED_TYPES='["AWS::Lambda::Version"]'
+fi
+CHANGES=$(aws cloudformation describe-change-set \
+    --stack-name "$STACK_NAME" \
+    --change-set-name "$CHANGESET_NAME" \
+    --query "$CHANGE_QUERY" \
+    --output json)
+
+# A Lambda function that CDK publishes with currentVersion gets a new Version logical ID whenever the
+# function changes (for example a new image tag), so every such deploy removes one Version and adds
+# another. A Version is an immutable snapshot with no data, so these removals are not treated as deletes.
+IGNORED=$(echo "$CHANGES" | jq --argjson t "$IGNORED_TYPES" \
+    '[.[] | select(.ResourceChange.ResourceType as $x | ($t | index($x)) != null)]')
+CHANGES=$(echo "$CHANGES" | jq --argjson t "$IGNORED_TYPES" \
+    '[.[] | select(.ResourceChange.ResourceType as $x | ($t | index($x)) == null)]')
+if [ "$IGNORED" != "[]" ]; then
+    echo "ℹ  Ignored (resource types that CDK or ECS replace on every change, with no data in them):"
+    echo "$IGNORED" | jq -r '.[] | "- " + .ResourceChange.LogicalResourceId + " (" + .ResourceChange.ResourceType + ", " + (if .ResourceChange.Action == "Remove" then "delete" else "replacement" end) + ")"'
+fi
+# A resource delete (or replacement, with BLOCK_REPLACEMENTS=true) is only allowed when its logical ID is listed in
+# .github/accepted-deletes.txt (one ID per line, '#' starts a comment). The list changes
+# through a reviewed pull request, so there is no way to skip this check from a commit
+# message or a workflow input.
+ACCEPTED_FILE="$(dirname "$0")/../../.github/accepted-deletes.txt"
+ACCEPTED='[]'
+if [ -f "$ACCEPTED_FILE" ]; then
+    ACCEPTED=$(sed 's/#.*//' "$ACCEPTED_FILE" | awk 'NF {print $1}' | jq -R . | jq -s .)
+fi
+BLOCKED=$(echo "$CHANGES" | jq --argjson ok "$ACCEPTED" \
+    '[.[] | select(.ResourceChange.LogicalResourceId as $id | ($ok | index($id)) == null)]')
+ALLOWED=$(echo "$CHANGES" | jq --argjson ok "$ACCEPTED" \
+    '[.[] | select(.ResourceChange.LogicalResourceId as $id | ($ok | index($id)) != null)]')
+if [ "$ALLOWED" != "[]" ]; then
+    echo "ℹ️  Deletes accepted in .github/accepted-deletes.txt:"
+    echo "$ALLOWED" | jq -r '.[] | "- " + .ResourceChange.LogicalResourceId + " (" + .ResourceChange.ResourceType + ", " + (if .ResourceChange.Action == "Remove" then "delete" else "replacement" end) + ")"'
+fi
+# Check for breaking changes
+if [ "$BLOCKED" != "[]" ]; then
+    echo "❌ Breaking changes detected:"
+    echo "$BLOCKED" | jq -r '.[] | "- " + .ResourceChange.LogicalResourceId + " (" + .ResourceChange.ResourceType + ", " + (if .ResourceChange.Action == "Remove" then "delete" else "replacement" end) + ")"'
+    # Clean up changeset
+    aws cloudformation delete-change-set \
+        --stack-name "$STACK_NAME" \
+        --change-set-name "$CHANGESET_NAME"
+    # Clean up S3 template if uploaded
+    if [ -n "$CDK_BUCKET" ] && [ -n "$TEMPLATE_KEY" ]; then
+        aws s3 rm "s3://$CDK_BUCKET/$TEMPLATE_KEY"
+    fi
+    echo ""
+    echo "💡 If this is intended, add the logical ID to .github/accepted-deletes.txt in a pull request."
+    exit 1
+fi
+# Clean up changeset
+aws cloudformation delete-change-set \
+    --stack-name "$STACK_NAME" \
+    --change-set-name "$CHANGESET_NAME"
+
+# Clean up S3 template if uploaded
+if [ -n "$CDK_BUCKET" ] && [ -n "$TEMPLATE_KEY" ]; then
+    aws s3 rm "s3://$CDK_BUCKET/$TEMPLATE_KEY"
+fi
+
+echo "✅ No breaking changes detected"

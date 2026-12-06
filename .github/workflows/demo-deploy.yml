@@ -1,25 +1,23 @@
-name: Demo Testing Pipeline
-
-# On every push to main: run the CDK tests, build the app image, validate the
-# PRODUCTION profile synthesises and introduces no resource replacements, then
-# deploy it to the demo environment USING THE PROD PROFILE (so demo exercises
-# the production configuration), and finally REVERT demo back to its dev-test
-# profile so it is always left in a consistent, cheaper state.
+name: Demo Deployment
+# On every push to main: run the CDK tests, build the app image, validate the change set and deploy to the
+# demo environment.
 #
-# CDK runs from the cdk/ subdirectory (this repo's CDK app is not at the repo
-# root). Every CDK command here applies the PROFILE via --context envType while
-# OVERRIDING --context stackName=${{ vars.DEMO_STACK_NAME }}, so the prod
-# profile deploys under the DEMO stack name (TAK-<DEMO_STACK_NAME>-TAKTeamManager)
-# and imports the DEMO account's TAK-<DEMO_STACK_NAME>-BaseInfra exports -- not
-# the baked-in "Prod" stackName from cdk.json, which would look for a
-# TAK-Prod-BaseInfra that does not exist in the demo account. The revert uses
-# the same stackName override with the dev-test profile, so it targets the very
-# same stack it just deployed and only swaps the profile.
+# Demo stays on the dev-test profile the whole time. It is never switched to the prod profile and back. The prod
+# profile is covered by the CDK unit tests and, for a real deploy, by Production Deployment on a version tag. To try
+# the prod profile on a live stack, deploy it by hand to Test.
 #
-# Every CDK command also passes --context takLegacyKeystorePass=true: the Demo TAK Server still has its old PKI, with
-# no per-stack keystore passphrase secret to import, so the admin P12 keeps the default passphrase. Remove it after
-# the Demo flag day.
-
+# CDK runs from the cdk/ subdirectory (this repo's CDK app is not at the repo root). Every CDK command uses the
+# same flags, defined once in CDK_CONTEXT below, plus the image flags:
+#   envType=dev-test                     the profile Demo runs
+#   stackName=<DEMO_STACK_NAME>          deploy as TAK-<name>-TAKTeamManager and import the demo account's
+#                                        TAK-<name>-BaseInfra exports, not the baked-in "Dev" name from cdk.json
+#   takLegacyKeystorePass=true           the Demo TAK Server still has its old PKI, with no per-stack keystore
+#                                        passphrase secret to import, so the admin P12 keeps the default
+#                                        passphrase. Remove it after the Demo flag day.
+#   useS3TAKTeamManagerConfigFile=true   the ECS task loads the ops-editable config file from S3
+#
+# The change-set check blocks resource replacements as well as deletes (BLOCK_REPLACEMENTS), because the stack holds
+# a database.
 on:
   push:
     branches: [main]
@@ -28,172 +26,55 @@ on:
       - '*.md'
       - '.gitignore'
   workflow_dispatch:
-    inputs:
-      force_deploy:
-        description: 'Skip the change-set replacement guard (equivalent to [force-deploy] in a commit message). Use only after confirming the change set introduces no dangerous replacements.'
-        required: false
-        type: boolean
-        default: false
-      use_prod_db:
-        description: 'Deploy with production DB sizing instead of the cheaper dev-test sizing (equivalent to [use-prod-db] in a commit message).'
-        required: false
-        type: boolean
-        default: false
-
 permissions:
   id-token: write
   contents: read
-
 concurrency:
   group: demo-deploy
   cancel-in-progress: false
-
+env:
+  CDK_CONTEXT: >-
+    --context takLegacyKeystorePass=true
+    --context envType=dev-test
+    --context stackName=${{ vars.DEMO_STACK_NAME }}
+    --context useS3TAKTeamManagerConfigFile=true
 jobs:
   # CDK infrastructure tests (separate from the app-level ci.yml).
   test:
     uses: ./.github/workflows/cdk-test.yml
-
   # Build and push the application image for the demo environment.
   build-image:
     uses: ./.github/workflows/demo-build.yml
     secrets: inherit
-
-  # Validate the prod profile synthesises and introduces no replacements.
-  # Runs in parallel with build-image to save time.
-  validate-prod:
+  # Validate and deploy the demo environment with the freshly built image. The change set is made from the
+  # template that gets deployed (same flags, same image tag), which is why this job runs after build-image.
+  deploy-demo:
     runs-on: ubuntu-latest
     environment: demo
-    needs: [test]
+    needs: [test, build-image]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      # Demo builds ONE image (from the dev-test profile's architecture) and deploys
-      # it under both the prod and the dev-test profile, so every CDK command here
-      # pins that same architecture instead of reading each profile's own value.
+      # Demo builds ONE image, from the dev-test profile's architecture, so every CDK command here pins that
+      # architecture.
       - name: Resolve CPU architecture
         id: arch
         run: ./scripts/github/resolve-arch.sh dev-test >> $GITHUB_OUTPUT
-
       - name: Setup CDK Environment
         uses: ./.github/actions/setup-cdk
         with:
           aws-role-arn: ${{ secrets.DEMO_AWS_ROLE_ARN }}
           aws-region: ${{ secrets.DEMO_AWS_REGION }}
           role-session-name: GitHubActions-Demo
-
-      - name: Validate CDK Synthesis (Prod Profile, Demo Stack Name)
+      - name: Validate CDK Synthesis
         working-directory: cdk
-        run: npm run cdk synth -- --context takLegacyKeystorePass=true --context envType=prod --context stackName=${{ vars.DEMO_STACK_NAME }} --context cpuArchitecture=${{ steps.arch.outputs.arch }}
-
+        run: npm run cdk synth -- $CDK_CONTEXT --context usePreBuiltImages=true --context imageTag=${{ needs.build-image.outputs.image-tag }} --context cpuArchitecture=${{ steps.arch.outputs.arch }}
       - name: Validate Change Set
+        # Blocks the deploy when a resource would be deleted or replaced, unless its logical ID is listed
+        # in .github/accepted-deletes.txt (changed through a reviewed pull request).
         env:
-          # On a push, the override comes from the commit message. On a manual
-          # workflow_dispatch run there is no head_commit (COMMIT_MSG is empty),
-          # so the force_deploy input is the way to skip the guard from the UI.
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          FORCE_DEPLOY_INPUT: ${{ github.event.inputs.force_deploy }}
-        run: |
-          if [[ "$FORCE_DEPLOY_INPUT" == "true" || "$COMMIT_MSG" == *"[force-deploy]"* ]]; then
-            echo "🚨 Force deploy detected - skipping change set validation"
-          else
-            ./scripts/github/validate-changeset.sh TAK-${{ vars.DEMO_STACK_NAME }}-TAKTeamManager
-          fi
-
-  # Deploy the demo environment with the production profile for testing, using
-  # the freshly built image.
-  deploy-and-test:
-    runs-on: ubuntu-latest
-    environment: demo
-    needs: [validate-prod, build-image]
-    outputs:
-      image-tag: ${{ needs.build-image.outputs.image-tag }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      # Demo builds ONE image (from the dev-test profile's architecture) and deploys
-      # it under both the prod and the dev-test profile, so every CDK command here
-      # pins that same architecture instead of reading each profile's own value.
-      - name: Resolve CPU architecture
-        id: arch
-        run: ./scripts/github/resolve-arch.sh dev-test >> $GITHUB_OUTPUT
-
-      - name: Setup CDK Environment
-        uses: ./.github/actions/setup-cdk
-        with:
-          aws-role-arn: ${{ secrets.DEMO_AWS_ROLE_ARN }}
-          aws-region: ${{ secrets.DEMO_AWS_REGION }}
-          role-session-name: GitHubActions-Demo
-
-      - name: Configure Database Context
-        id: db-config
-        env:
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          USE_PROD_DB_INPUT: ${{ github.event.inputs.use_prod_db }}
-        run: |
-          # By default demo uses the cheaper dev-test database sizing even when
-          # deploying the prod profile, for faster/cheaper runs. Put
-          # [use-prod-db] in the commit message -- or set the use_prod_db input
-          # on a manual run (there is no head_commit on workflow_dispatch) -- to
-          # exercise the real prod DB sizing instead. These flat --context keys
-          # override the cdk.json env block (applyContextOverrides in bin/cdk.ts).
-          if [[ "$USE_PROD_DB_INPUT" == "true" || "$COMMIT_MSG" == *"[use-prod-db]"* ]]; then
-            echo "🚀 Using production database settings"
-            echo "db-context=" >> $GITHUB_OUTPUT
-          else
-            echo "🔄 Using dev-test database settings for faster deployment"
-            echo "db-context=--context instanceClass=db.serverless --context instanceCount=1 --context enablePerformanceInsights=false --context monitoringInterval=0 --context backupRetentionDays=7 --context deleteProtection=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Deploy Demo with Prod Profile
+          BLOCK_REPLACEMENTS: 'true'
+        run: ./scripts/github/validate-changeset.sh TAK-${{ vars.DEMO_STACK_NAME }}-TAKTeamManager
+      - name: Deploy Demo
         working-directory: cdk
-        run: npm run cdk deploy -- --context takLegacyKeystorePass=true --context envType=prod --context stackName=${{ vars.DEMO_STACK_NAME }} --context usePreBuiltImages=true --context imageTag=${{ needs.build-image.outputs.image-tag }} --context useS3TAKTeamManagerConfigFile=true --context cpuArchitecture=${{ steps.arch.outputs.arch }} ${{ steps.db-config.outputs.db-context }} --require-approval never
-
-      - name: Wait for Testing Period
-        run: sleep ${{ vars.DEMO_TEST_DURATION || '300' }}
-
-      - name: Run Automated Tests
-        run: |
-          echo "Placeholder for automated tests"
-          # TODO: health checks / integration tests against the deployed demo URL.
-
-  # Revert demo back to its dev-test profile after a successful prod-profile
-  # deploy, so the environment is left consistent and cheap.
-  #
-  # Gated on `deploy-and-test` having SUCCEEDED (not the bare `if: always()` the
-  # sibling repos use). If an upstream job failed -- e.g. validate-prod -- then
-  # `deploy-and-test` is SKIPPED, no prod-profile deploy happened, and there is
-  # nothing to revert. Running anyway would deploy with an EMPTY
-  # `needs.deploy-and-test.outputs.image-tag`, which CDK resolves to the ECR tag
-  # `latest` (app-service.ts's `imageTag || 'latest'`) -- an image that does not
-  # exist in the artifacts repo -- producing a CannotPullContainerError and a
-  # broken revert deploy on top of an already-failed run. Reverting only after a
-  # real deploy avoids that entirely.
-  revert-to-dev-test:
-    runs-on: ubuntu-latest
-    environment: demo
-    needs: [deploy-and-test]
-    if: ${{ always() && needs.deploy-and-test.result == 'success' }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      # Demo builds ONE image (from the dev-test profile's architecture) and deploys
-      # it under both the prod and the dev-test profile, so every CDK command here
-      # pins that same architecture instead of reading each profile's own value.
-      - name: Resolve CPU architecture
-        id: arch
-        run: ./scripts/github/resolve-arch.sh dev-test >> $GITHUB_OUTPUT
-
-      - name: Setup CDK Environment
-        uses: ./.github/actions/setup-cdk
-        with:
-          aws-role-arn: ${{ secrets.DEMO_AWS_ROLE_ARN }}
-          aws-region: ${{ secrets.DEMO_AWS_REGION }}
-          role-session-name: GitHubActions-Demo
-
-      - name: Validate CDK Synthesis (Dev-Test Profile, Demo Stack Name)
-        working-directory: cdk
-        run: npm run cdk synth -- --context takLegacyKeystorePass=true --context envType=dev-test --context stackName=${{ vars.DEMO_STACK_NAME }} --context cpuArchitecture=${{ steps.arch.outputs.arch }}
-
-      - name: Revert Demo to Dev-Test Profile
-        working-directory: cdk
-        run: npm run cdk deploy -- --context takLegacyKeystorePass=true --context envType=dev-test --context stackName=${{ vars.DEMO_STACK_NAME }} --context usePreBuiltImages=true --context imageTag=${{ needs.deploy-and-test.outputs.image-tag }} --context useS3TAKTeamManagerConfigFile=true --context cpuArchitecture=${{ steps.arch.outputs.arch }} --require-approval never
+        run: npm run cdk deploy -- $CDK_CONTEXT --context usePreBuiltImages=true --context imageTag=${{ needs.build-image.outputs.image-tag }} --context cpuArchitecture=${{ steps.arch.outputs.arch }} --require-approval never
