@@ -230,19 +230,24 @@ class EmailService {
 
   // `activationUserId` (the Authentik user id) is passed for an account that is new or being re-invited. Then
   // {{password_reset_url}} is a one-time activation link made for that user (24 hours, see
-  // AuthentikService.createActivationLink), not the generic recovery page. Without it (an existing user whose
-  // request was approved) the link is PASSWORD_RESET_URL as before. When the link cannot be made, this throws and
-  // nothing is sent: the generic page would turn the user away, because an account without an authenticator and
-  // without an open activation window is refused.
+  // AuthentikService.createActivationLink), and the `access_request_approved` email explains the steps that follow
+  // (a password, a passkey or authenticator app, recovery codes, then signing in). When the link cannot be made, this
+  // throws and nothing is sent: the generic page would turn the user away, because an account without an
+  // authenticator and without an open activation window is refused.
+  //
+  // Without it (a person who already has an account and was approved for another team) no link is made and there is
+  // nothing to set up, so the `access_request_approved_existing_account` email is sent instead: it says to sign in as
+  // usual. The template is chosen by whether a link was made, never by the age of the account.
   async sendApprovalEmail(email, { teamPath, username, callsign, firstName, additionalDetails, activationUserId } = {}, context = {}) {
     let passwordResetUrl = process.env.PASSWORD_RESET_URL || '';
+    const templateKey = activationUserId ? 'access_request_approved' : 'access_request_approved_existing_account';
     if (activationUserId) {
       const authentikService = require('./authentik');
       const { link, windowExpiresAt } = await authentikService.createActivationLink(activationUserId);
       passwordResetUrl = link;
       await this.recordActivationWindow(activationUserId, windowExpiresAt);
     }
-    return this.sendEmail(email, 'access_request_approved', {
+    return this.sendEmail(email, templateKey, {
       team_path: teamPath || '',
       username: username || email,
       first_name: firstName || '',

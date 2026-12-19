@@ -16,7 +16,8 @@
  */
 export const TEMPLATE_VARIABLE_HINTS = {
   access_request_verification: ['first_name', 'verification_link', 'team_path', 'expiry_hours'],
-  access_request_approved: ['first_name', 'team_path', 'callsign', 'username', 'password_reset_url'],
+  access_request_approved: ['first_name', 'team_path', 'callsign', 'username', 'password_reset_url', 'login_url'],
+  access_request_approved_existing_account: ['first_name', 'team_path', 'callsign', 'username', 'login_url'],
   access_request_denied: ['first_name', 'team_path', 'denial_reason'],
   mfa_reset: ['first_name', 'username', 'password_reset_url', 'login_url'],
   admin_notification_digest: ['pending_count', 'request_list'],
