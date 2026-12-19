@@ -9,10 +9,10 @@ import { configAPI } from '../services/api'
 // Downloads.jsx's mount effect calls configAPI.getPublic() directly to
 // resolve the data-driven CloudTAK_Row (downloads-page-os-sections
 // Requirement 4). Mocked here the same way `Downloads.test.jsx` already
-// does, defaulted to "feature off" (`cloudtak_url: null`) -- this guard's
-// own EXPECTED_HREFS below is deliberately scoped to the fixed,
-// takserver-enrollment-era link set (Criterion 12.7) and was never meant
-// to include the separately-gated CloudTAK_Row. Without this mock the
+// does, defaulted to "feature off" (`cloudtak_url: null`, `tak_app_url:
+// null`) -- this guard's own EXPECTED_HREFS below is deliberately scoped to
+// the fixed advanced-client link set (Criterion 12.7) and was never meant to
+// include the separately-gated recommended tiles. Without this mock the
 // effect fires a REAL, unmocked network request in jsdom; nothing here
 // should depend on whether something happens to be listening on
 // `localhost:3000` in the environment the suite runs in.
@@ -24,7 +24,11 @@ import { configAPI } from '../services/api'
 // download handler surfaces failures via react-hot-toast, mocked so a missing
 // export isn't a load-time failure.
 vi.mock('../services/api', () => ({
-  configAPI: { getPublic: vi.fn().mockResolvedValue({ data: { cloudtak_url: null } }) },
+  configAPI: { getPublic: vi.fn().mockResolvedValue({ data: { cloudtak_url: null, tak_app_url: null } }) },
+  // Downloads.jsx gates its Enrollment-page link on the device-management
+  // probe; feature-off keeps that link (and its Router dependency) out of
+  // this guard's anchor set.
+  deviceManagementAPI: { probeEnabled: vi.fn().mockResolvedValue({ enabled: false }) },
   offlineMapsAPI: {
     list: vi.fn().mockRejectedValue(new Error('feature off')),
     getUrl: vi.fn(),
@@ -37,12 +41,13 @@ vi.mock('react-hot-toast', () => ({
   default: { success: vi.fn(), error: vi.fn() },
 }))
 
-// Validates: Requirements 12.3, 12.4, 12.5, 12.7, 12.8
+// Validates: Requirements 12.3, 12.4, 12.7, 12.8
 //
 // takserver-enrollment task 10.4 -- the structural guard for badge fidelity,
 // named for what it guards: the TAK_Gov_Badge's exact geometry, its
-// text-free label, and the Downloads_Page's exact link set and Recommended
-// Option placement.
+// text-free label, and the Downloads_Page's exact advanced-client link set.
+// (The Recommended-option star markers this guard once counted are gone: the
+// page's tier split replaced them; Downloads.test.jsx asserts their absence.)
 //
 // `store_badges.ejs` (the Lambda partial `StoreBadges.jsx` copies from,
 // per Criterion 12.3) declares itself the source of truth for the
@@ -73,20 +78,15 @@ vi.mock('react-hot-toast', () => ({
 globalThis.React = React
 
 /**
- * The four link targets `store_badges.ejs` names, unchanged (Criterion 12.7),
- * plus the WinTAK route the downloads-page-os-sections spec (task 7.2)
- * added as the Windows_Section's sole Download_Route. The original four are
- * still checked for exact fidelity here -- this list just grows by one
- * rather than the assertion below becoming a subset check.
+ * The advanced-client link targets: ATAK and TAKX via TAK.gov, TAK Aware via
+ * the App Store. The Google Play route for ATAK, iTAK and WinTAK were removed
+ * deliberately, so their absence is part of what this set pins.
  */
 const EXPECTED_HREFS = [
   'https://tak.gov/products/atak-civ',
   'https://apps.apple.com/in/app/tak-aware/id6738631659',
-  'https://play.google.com/store/apps/details?id=com.atakmap.app.civ',
-  'https://apps.apple.com/us/app/itak/id1561656396',
-  'https://tak.gov/products/wintak-civ'
+  'https://tak.gov/products/takx-civ'
 ]
-
 describe('storeBadgeFidelity guard: extraction sanity', () => {
   // Anti-vacuity, before the rule: a mount that silently produced no `<svg>`
   // or no `<a>` elements would pass every assertion below while measuring
@@ -121,13 +121,13 @@ describe('storeBadgeFidelity guard: extraction sanity', () => {
     expect(svg).not.toBeNull()
   })
 
-  it('mounted the Downloads_Page and found at least four <a> elements', async () => {
+  it('mounted the Downloads_Page and found at least three <a> elements', async () => {
     root = createRoot(container)
     await act(async () => {
       root.render(<Downloads />)
     })
     const anchors = container.querySelectorAll('a')
-    expect(anchors.length).toBeGreaterThanOrEqual(4)
+    expect(anchors.length).toBeGreaterThanOrEqual(3)
   })
 })
 
@@ -218,7 +218,7 @@ describe('storeBadgeFidelity guard: Downloads_Page link set (Criteria 12.7, 12.8
 
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null } })
+    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null, tak_app_url: null } })
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -238,7 +238,7 @@ describe('storeBadgeFidelity guard: Downloads_Page link set (Criteria 12.7, 12.8
     globalThis.IS_REACT_ACT_ENVIRONMENT = false
   })
 
-  it('renders an anchor href SET equal to the four store_badges.ejs targets plus WinTAK, exactly', () => {
+  it('renders an anchor href SET equal to the three advanced-client targets, exactly', () => {
     const anchors = Array.from(container.querySelectorAll('a'))
     const hrefs = anchors.map((anchor) => anchor.getAttribute('href'))
 
@@ -261,84 +261,5 @@ describe('storeBadgeFidelity guard: Downloads_Page link set (Criteria 12.7, 12.8
         `Anchor to ${anchor.getAttribute('href')} is missing rel="noopener" (Criterion 12.8).`
       ).toBe('noopener')
     }
-  })
-})
-
-describe('storeBadgeFidelity guard: exactly two Recommended_Option_Markers (Criterion 12.5)', () => {
-  let container
-  let root
-
-  beforeEach(async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null } })
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () => {
-      root.render(<Downloads />)
-    })
-  })
-
-  afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root.unmount()
-      })
-      root = null
-    }
-    container.remove()
-    globalThis.IS_REACT_ACT_ENVIRONMENT = false
-  })
-
-  /**
-   * `RecommendedOptionMarker`'s accessible name is real text in a
-   * visually-hidden `<span className="sr-only">Recommended option</span>`
-   * (Criterion 12.6, `StoreBadges.jsx`) -- not a `title` attribute, which
-   * the client conventions forbid as a description mechanism. Counting that
-   * text is therefore both the marker count and the accessible-name check
-   * in one query.
-   */
-  const findMarkers = () =>
-    Array.from(container.querySelectorAll('span.sr-only')).filter(
-      (node) => node.textContent === 'Recommended option'
-    )
-
-  it('renders exactly two markers, not zero, one, three, or four', () => {
-    const markers = findMarkers()
-    expect(markers).toHaveLength(2)
-  })
-
-  it('places the two markers on ATAK-via-TAK.gov and TAK Aware, and neither other route', () => {
-    // Route the marker to the row it sits in by walking up to the shared
-    // grid cell, then read that cell's anchor `href` -- the four link
-    // targets are pinned exactly by the "link set" describe block above,
-    // and unlike the visible label/sublabel text (both ATAK routes read
-    // "ATAK" once the "via TAK.gov" / "via Google Play" sublabels were
-    // removed per the Downloads defect fixes), the href uniquely
-    // identifies which of the four routes a cell is. This still anchors
-    // the assertion to CONTENT rather than position, and would catch the
-    // marker migrating to the wrong cell even if the DOM order happened to
-    // stay 1st/2nd.
-    const hrefsWithMarker = findMarkers().map((marker) => {
-      const cell = marker.closest('.flex.flex-col')
-      return cell ? cell.querySelector('a')?.getAttribute('href') : null
-    })
-
-    expect(hrefsWithMarker).toHaveLength(2)
-    expect(hrefsWithMarker).toContain('https://tak.gov/products/atak-civ')
-    expect(hrefsWithMarker).toContain('https://apps.apple.com/in/app/tak-aware/id6738631659')
-
-    // And explicitly NOT on the two alternative routes.
-    const allCells = Array.from(container.querySelectorAll('.flex.flex-col'))
-    const googlePlayCell = allCells.find((cell) =>
-      cell.querySelector('a')?.getAttribute('href') ===
-      'https://play.google.com/store/apps/details?id=com.atakmap.app.civ'
-    )
-    const itakCell = allCells.find((cell) =>
-      cell.querySelector('a')?.getAttribute('href') === 'https://apps.apple.com/us/app/itak/id1561656396'
-    )
-
-    expect(googlePlayCell?.querySelector('span.sr-only')).toBeNull()
-    expect(itakCell?.querySelector('span.sr-only')).toBeNull()
   })
 })

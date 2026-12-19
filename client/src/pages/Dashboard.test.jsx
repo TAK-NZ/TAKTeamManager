@@ -1073,7 +1073,77 @@ describe('Dashboard "My Devices" card', () => {
     const card = devicesCard()
     expect(card).not.toBeUndefined()
     expect(card.querySelector('tbody')).toBeNull()
-    expect(card.textContent).toContain('No devices are enrolled under your name.')
+    expect(card.textContent).toContain('No devices connected yet.')
+    expect(card.textContent).toContain('Sign in with the TAK.NZ app or CloudTAK, or enroll an advanced client.')
+  })
+  it('labels the card\'s call-to-action "Enroll Advanced Client", linking to /enrollment as a secondary button', async () => {
+    await mount()
+    const link = Array.from(devicesCard().querySelectorAll('a')).find((a) => a.getAttribute('href') === '/enrollment')
+    expect(link).toBeTruthy()
+    expect(link.textContent.trim()).toBe('Enroll Advanced Client')
+    expect(link.className).toContain('btn-secondary')
+    expect(devicesCard().textContent).not.toContain('Add Device')
+  })
+  // The "Get connected" card: the two no-enrollment clients for a user with
+  // no device yet.
+  describe('"Get connected" card', () => {
+    const getConnectedCard = () =>
+      Array.from(container.querySelectorAll('.card')).find(
+        (card) => card.querySelector('h2')?.textContent === 'Get connected'
+      )
+    const withUrls = () =>
+      configAPI.getPublic.mockResolvedValue({
+        data: { tak_app_url: 'https://app.tak.nz/', cloudtak_url: 'https://map.example.nz' }
+      })
+    it('shows for a user with no devices, linking to the app, CloudTAK and the advanced clients, and says no enrollment is needed', async () => {
+      withUrls()
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [] })
+      await mount()
+      const card = getConnectedCard()
+      // Anti-vacuity: the card was found before asserting on it.
+      expect(card).toBeTruthy()
+      expect(card.textContent).toContain('No enrollment needed')
+      const links = Array.from(card.querySelectorAll('a'))
+      expect(links.map((a) => a.getAttribute('href'))).toEqual([
+        'https://app.tak.nz/',
+        'https://map.example.nz',
+        '/downloads'
+      ])
+      expect(links[0].textContent.trim()).toBe('Get the TAK.NZ app')
+      expect(links[1].textContent.trim()).toBe('Open CloudTAK')
+      expect(links[2].textContent.trim()).toBe('Advanced clients (ATAK, TAK Aware, TAKX)')
+      for (const external of links.slice(0, 2)) {
+        expect(external.getAttribute('target')).toBe('_blank')
+        expect(external.getAttribute('rel')).toBe('noopener')
+      }
+    })
+    it('is hidden once the user has a device', async () => {
+      withUrls()
+      await mount()
+      expect(getConnectedCard()).toBeUndefined()
+    })
+    it('shows when device management is off, because the device list cannot say whether the user is connected', async () => {
+      withUrls()
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: false, devices: [] })
+      await mount()
+      expect(getConnectedCard()).toBeTruthy()
+      expect(devicesCard()).toBeUndefined()
+    })
+    it('is hidden when neither URL is configured', async () => {
+      configAPI.getPublic.mockResolvedValue({ data: { tak_app_url: null, cloudtak_url: null } })
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [] })
+      await mount()
+      expect(getConnectedCard()).toBeUndefined()
+    })
+    it('omits the button for a client whose URL is not configured', async () => {
+      configAPI.getPublic.mockResolvedValue({ data: { tak_app_url: 'https://app.tak.nz/', cloudtak_url: null } })
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [] })
+      await mount()
+      const card = getConnectedCard()
+      expect(card).toBeTruthy()
+      expect(card.textContent).toContain('Get the TAK.NZ app')
+      expect(card.textContent).not.toContain('Open CloudTAK')
+    })
   })
 
   // Requirements 7.2, 7.3: Revoke opens the shared REVOKE type-in dialog with

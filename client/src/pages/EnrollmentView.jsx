@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircleIcon, CheckIcon, ClipboardDocumentIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { enrollmentAPI, configAPI } from '../services/api'
-import { AndroidPlatformLogo, ApplePlatformLogo, WindowsPlatformLogo } from '../components/PlatformLogos'
+import { AndroidPlatformLogo, ApplePlatformLogo, WindowsPlatformLogo, LinuxPlatformLogo } from '../components/PlatformLogos'
 import EnrollmentCountdown from '../components/EnrollmentCountdown'
 import FormattedDate, { DATE_PRECISION } from '../components/FormattedDate'
 import { isAndroidClient, isIOSClient } from '../utils/platformDetection'
@@ -72,7 +72,7 @@ import { tabAria, TabPanel } from '../components/Tabs'
  *
  * ## Manual entry never shows the real enrollment code as text
  *
- * The WinTAK/Manual tab shows the username as copyable plain text, but the
+ * The TAKX/Manual tab shows the username as copyable plain text, but the
  * enrollment code itself is rendered as a fixed run of `•` characters --
  * NEVER the real value -- with its own "Copy" button copying the real
  * value straight to the clipboard. This is a stricter posture than the
@@ -93,7 +93,8 @@ import { tabAria, TabPanel } from '../components/Tabs'
 const UNSET_ATTRIBUTE_LABEL = 'None'
 
 /**
- * The WinTAK/Manual tab's "Description" field default, used before
+ * The TAKX/Manual tab's "Name" field default (TAKX's own label for what this
+ * app's config calls the description), used before
  * `configAPI.getPublic()`'s `enrollment_manual_description` resolves (and
  * as its own fallback if that key is absent) -- matches
  * `server/models/SiteConfig.js`'s own `|| 'TAK.NZ'` default so client and
@@ -102,7 +103,7 @@ const UNSET_ATTRIBUTE_LABEL = 'None'
 const DEFAULT_MANUAL_DESCRIPTION = 'TAK.NZ'
 
 /**
- * The WinTAK/Manual tab's Protocol and Port fields. Both are FIXED display
+ * The TAKX/Manual tab's Protocol and Port fields. Both are FIXED display
  * values, not data read off `enrollment` -- server-side, `ENROLLMENT_PORT`
  * (`server/services/DeviceEnrollmentService.js`) is a deliberate code
  * constant, never an environment variable (a configurable port would let a
@@ -221,7 +222,7 @@ async function copyToClipboard(value) {
 }
 
 /**
- * The WinTAK/Manual tab's two informational, permanently-checked, disabled
+ * The TAKX/Manual tab's two informational, permanently-checked, disabled
  * "checkboxes" ("Enroll for Client Certificate", "Use Authentication").
  *
  * Bugfix: these used to be real `<input type="checkbox" checked disabled>`
@@ -271,7 +272,7 @@ function StaticCheckedIndicator({ label }) {
 
 /**
  * The "scan from a different device" callout shown before the QR-scan
- * bullets on the ATAK, TAK Aware and iTAK tabs.
+ * bullets on the ATAK and TAK Aware tabs.
  *
  * The QR code below it is meant to be scanned by the CLIENT device being
  * enrolled -- but if that client device is the same one currently showing
@@ -334,7 +335,7 @@ function PreGenerationDeviceNotice({ isAndroid, isIOS }) {
     return (
       <p className="flex items-start gap-2 text-left text-sm text-blue-800 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded-lg px-3 py-2 mb-4 max-w-md mx-auto">
         <InformationCircleIcon className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
-        <span>To enroll TAK Aware or iTAK on this device, tap "Generate Enrollment Data" from a different device, then scan the QR code it shows using this device's camera.</span>
+        <span>To enroll TAK Aware on this device, tap "Generate Enrollment Data" from a different device, then scan the QR code it shows using this device's camera.</span>
       </p>
     )
   }
@@ -440,7 +441,9 @@ function persistEnrollment(enrollment) {
 }
 
 /**
- * The four tabs this view renders, in display order.
+ * The three tabs this view renders, in display order. There is no iTAK tab:
+ * iTAK is no longer offered (see Downloads.jsx), though the server still
+ * builds an iTAK payload, whose credentials the Manual tab's password reuses.
  *
  * Bugfix: ATAK and TAK Aware used to share ONE tab ("ATAK / TAK Aware")
  * with both platforms' instructions stacked in a single list, even though
@@ -456,7 +459,6 @@ function persistEnrollment(enrollment) {
 const TABS = Object.freeze({
   ATAK: 'atak',
   TAK_AWARE: 'tak_aware',
-  ITAK: 'itak',
   MANUAL: 'manual'
 })
 
@@ -493,13 +495,17 @@ export default function EnrollmentView({
     isIOSClient(typeof navigator === 'undefined' ? null : navigator)
   )
 
-  // The WinTAK/Manual tab's configurable "Description" label
-  // (WINTAK_MANUAL_DESCRIPTION, server/models/SiteConfig.js). A
+  // The TAKX/Manual tab's configurable "Name" value
+  // (WINTAK_MANUAL_DESCRIPTION, server/models/SiteConfig.js; the variable
+  // keeps its old name so existing deployments need no change). A
   // mount-only fetch, matching Downloads.jsx's identical `cloudtak_url`
   // pattern: starts at the same default the server itself falls back to,
   // and a failed fetch silently keeps that default rather than blocking
-  // or erroring the page over one presentational string.
+  // or erroring the page over one presentational string. The same response
+  // carries the two recommended-client URLs the callout below links to.
   const [manualDescription, setManualDescription] = useState(DEFAULT_MANUAL_DESCRIPTION)
+  const [takAppUrl, setTakAppUrl] = useState(null)
+  const [cloudTakUrl, setCloudTakUrl] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -507,6 +513,8 @@ export default function EnrollmentView({
       .then((response) => {
         if (!cancelled) {
           setManualDescription(response.data?.enrollment_manual_description || DEFAULT_MANUAL_DESCRIPTION)
+          setTakAppUrl(response.data?.tak_app_url ?? null)
+          setCloudTakUrl(response.data?.cloudtak_url ?? null)
         }
       })
       .catch(() => {
@@ -616,11 +624,43 @@ export default function EnrollmentView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Enroll a TAK Client</h1>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Enroll an Advanced TAK Client</h1>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Review your enrollment data below, then generate a code to scan with ATAK, TAK Aware, iTAK, WinTAK, or enter manually.
+          For ATAK, TAK Aware and TAKX only. Review your enrollment data below, then generate a code to scan or enter in your client.
         </p>
       </div>
+
+      {/* The TAK.NZ app and CloudTAK sign in with the user's TAK.NZ account
+          and are never enrolled, so say so before anyone generates a code
+          for them. Not shown for a team-owned device (the embedded
+          device-enrollment dialog), which always needs a certificate. The
+          callout carries its state in text; the icon is decorative. */}
+      {!isDevicePrincipal && (
+        <div className="flex items-start gap-3 text-sm text-blue-800 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 rounded-lg px-4 py-3">
+          <InformationCircleIcon className="h-5 w-5 flex-shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-2">
+            <p>
+              <span className="font-semibold">Using the TAK.NZ app or CloudTAK? You do not need to enroll.</span>{' '}
+              Both sign in with your TAK.NZ account. Enrollment is only for ATAK, TAK Aware and TAKX.
+            </p>
+            <p className="flex flex-wrap gap-x-5 gap-y-1">
+              {takAppUrl && (
+                <a href={takAppUrl} target="_blank" rel="noopener" className="font-medium underline">
+                  Get the TAK.NZ app
+                </a>
+              )}
+              {cloudTakUrl && (
+                <a href={cloudTakUrl} target="_blank" rel="noopener" className="font-medium underline">
+                  Open CloudTAK
+                </a>
+              )}
+              <Link to="/downloads" className="font-medium underline">
+                See all clients on Downloads
+              </Link>
+            </p>
+          </div>
+        </div>
+      )}
 
       {previewError && !summary && (
         <div className="card">
@@ -729,7 +769,7 @@ export default function EnrollmentView({
                 year.
               </li>
               <li>
-                <span className="font-medium">Client Software:</span> ATAK, TAK Aware, iTAK or WinTAK must
+                <span className="font-medium">Client Software:</span> ATAK, TAK Aware or TAKX must
                 already be{' '}
                 <Link to="/downloads" className="text-primary-600 dark:text-primary-400 underline">
                   installed
@@ -774,18 +814,18 @@ export default function EnrollmentView({
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Four tabs -- ATAK, TAK Aware, iTAK, and Manual -- each led
+              {/* Three tabs -- ATAK, TAK Aware, and TAKX / Manual -- each led
                   by its platform's OS logo (Android for ATAK, Apple for
-                  TAK Aware and iTAK, Windows for Manual/WinTAK). Bugfix:
+                  TAK Aware, Windows and Linux for TAKX / Manual). Bugfix:
                   ATAK and TAK Aware used to share one combined tab; they
                   are now split (see the TABS doc comment above).
                   Bugfix: below `sm`, a single non-wrapping row previously
                   either overflowed (scrolling the desktop row too, since
                   the same `overflow-x-auto` class applied at every width)
                   or truncated "TAK Aware" down to "Aware" to fit. Below
-                  `sm` this is now a 2x2 GRID -- every full label fits at
-                  full width on its own half-row, nothing is ever
-                  abbreviated -- and `sm:` and up reverts to the original
+                  `sm` this is now a 3-column GRID -- every label fits at
+                  full width in its own third (the TAKX tab's label is
+                  shortened to "TAKX" there) -- and `sm:` and up reverts to the original
                   single, non-scrolling row (`sm:flex`), which is where the
                   stray scrollbar came from: `overflow-x-auto` on a row
                   that fits its container still measures as a
@@ -793,7 +833,7 @@ export default function EnrollmentView({
                   there's nothing to scroll to. */}
               <div>
                 <div
-                  className="grid grid-cols-2 gap-1 sm:flex sm:gap-0 border-b border-gray-200 dark:border-gray-700"
+                  className="grid grid-cols-3 gap-1 sm:flex sm:gap-0 border-b border-gray-200 dark:border-gray-700"
                   role="tablist"
                 >
                   <button
@@ -816,22 +856,14 @@ export default function EnrollmentView({
                   </button>
                   <button
                     type="button"
-                    {...tabAria(activeTab, TABS.ITAK)}
-                    className={tabButtonClass(TABS.ITAK)}
-                    onClick={() => setActiveTab(TABS.ITAK)}
-                  >
-                    <ApplePlatformLogo className="h-4 w-4 flex-shrink-0" />
-                    iTAK
-                  </button>
-                  <button
-                    type="button"
                     {...tabAria(activeTab, TABS.MANUAL)}
                     className={tabButtonClass(TABS.MANUAL)}
                     onClick={() => setActiveTab(TABS.MANUAL)}
                   >
                     <WindowsPlatformLogo className="h-4 w-4 flex-shrink-0" />
-                    <span className="sm:hidden">WinTAK</span>
-                    <span className="hidden sm:inline">WinTAK / Manual</span>
+                    <LinuxPlatformLogo className="h-4 w-4 flex-shrink-0 -ml-1" />
+                    <span className="sm:hidden">TAKX</span>
+                    <span className="hidden sm:inline">TAKX / Manual</span>
                   </button>
                 </div>
 
@@ -925,37 +957,13 @@ export default function EnrollmentView({
                     </div>
                   </TabPanel>
 
-                  <TabPanel id={TABS.ITAK} activeTab={activeTab}>
-                    <div className="text-center">
-                      <DifferentDeviceNotice />
-                      <ul className="text-sm text-gray-700 dark:text-gray-300 text-left list-disc list-inside mb-4 space-y-1 max-w-md mx-auto">
-                        <li>
-                          iTAK version 2.12.3 or later must already be{' '}
-                          <Link to="/downloads" className="text-primary-600 dark:text-primary-400 underline">
-                            installed
-                          </Link>
-                          .
-                        </li>
-                        <li>Within iTAK tap "Network", then "Servers".</li>
-                        <li>Select the plus icon (+) in the bottom right.</li>
-                        <li>Tap on "Scan QR" and scan the QR code below.</li>
-                        <li>Follow the on-screen instructions.</li>
-                      </ul>
-                      <img
-                        src={enrollment.itakQrDataUrl}
-                        alt="iTAK enrollment QR code"
-                        className="mx-auto w-full max-w-[240px] border border-gray-200 dark:border-gray-700 rounded-lg"
-                      />
-                    </div>
-                  </TabPanel>
-
                   <TabPanel id={TABS.MANUAL} activeTab={activeTab}>
                     <div className="max-w-md mx-auto space-y-4">
                       <p className="text-sm text-gray-700 dark:text-gray-300">
-                        Enter these details manually on a WinTAK or other TAK client that cannot scan a QR code.
+                        Enter these details in TAKX, or in any other TAK client that cannot scan a QR code.
                       </p>
                       <div>
-                        <dt className="text-xs text-gray-500 dark:text-gray-400 mb-1">Description</dt>
+                        <dt className="text-xs text-gray-500 dark:text-gray-400 mb-1">Name</dt>
                         <dd className="flex items-center gap-2">
                           <span className="text-sm font-mono text-gray-900 dark:text-gray-100 break-all">
                             {manualDescription}
@@ -969,10 +977,10 @@ export default function EnrollmentView({
                               to all four copy buttons on this tab. */}
                           <button
                             type="button"
-                            onClick={() => handleCopy(manualDescription, 'Description')}
+                            onClick={() => handleCopy(manualDescription, 'Name')}
                             className="-m-2 p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-700"
-                            aria-label="Copy description"
-                            title="Copy description"
+                            aria-label="Copy name"
+                            title="Copy name"
                           >
                             <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />
                           </button>
@@ -983,17 +991,17 @@ export default function EnrollmentView({
                         <dd className="text-sm font-mono text-gray-900 dark:text-gray-100">{MANUAL_PROTOCOL}</dd>
                       </div>
                       <div>
-                        <dt className="text-xs text-gray-500 dark:text-gray-400 mb-1">Host Address</dt>
+                        <dt className="text-xs text-gray-500 dark:text-gray-400 mb-1">Address</dt>
                         <dd className="flex items-center gap-2">
                           <span className="text-sm font-mono text-gray-900 dark:text-gray-100 break-all">
                             {enrollment.host}
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleCopy(enrollment.host, 'Host address')}
+                            onClick={() => handleCopy(enrollment.host, 'Address')}
                             className="-m-2 p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-700"
-                            aria-label="Copy host address"
-                            title="Copy host address"
+                            aria-label="Copy address"
+                            title="Copy address"
                           >
                             <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />
                           </button>
@@ -1010,9 +1018,9 @@ export default function EnrollmentView({
                           enrolls a client certificate and requires
                           authentication; there is no configuration path
                           that produces the opposite, so nothing here can be
-                          unticked. They exist so a user copying WinTAK's own
-                          manual-enrollment form field-for-field sees exactly
-                          which options to set there, matching WinTAK's own
+                          unticked. They exist so a user copying TAKX's own
+                          TAK Server dialog field-for-field sees exactly
+                          which options to set there, matching TAKX's own
                           labels. */}
                       <StaticCheckedIndicator label="Enroll for Client Certificate" />
                       <StaticCheckedIndicator label="Use Authentication" />

@@ -34,37 +34,32 @@ After logging in, your Dashboard is home base. It shows:
 
 - **TAK Profile** — your callsign, your TAK role, your team's colour/function, your organisation, and your team (with a lock icon if your team is private). If you don't currently belong to a team, this reads literally "None" rather than being blank.
 - **Pending Tasks** — a banner appears when you have something to act on and links you to the Tasks page. For admins that includes team access requests waiting for review; for everyone it includes your own device certificates due for renewal and any device connected under a callsign that needs correcting.
-- **My Devices** *(if device management is enabled for your deployment)* — every TAK device you've enrolled, with its name, type, when it was last seen, and its status. You can:
-  - Click **Add Device** to enroll a new one (see "Enrolling a Device" below).
+- **Get connected** — shown while you have no enrolled devices: buttons for the TAK.NZ app and CloudTAK, which sign in with your TAK.NZ account and need no enrollment, and a link to the advanced clients.
+- **My Devices** *(if device management is enabled for your deployment)* — every TAK client you've connected with, with its name, type, when it was last seen, and its status. That includes the advanced clients you've enrolled (ATAK, TAK Aware, TAKX) and any CloudTAK connection. You can:
+  - Click **Enroll Advanced Client** to enroll a new one (see "Enrolling a Device" below).
   - **Revoke** a device you no longer use, right from this card.
   - If one of your devices' certificates is expiring soon or has already expired, a banner appears above the list linking you to **Renew now** — see "Certificate Renewal" below.
   - If a device is currently connected using a callsign that doesn't match the one assigned to you, it's flagged with an amber warning showing the callsign it connected with — see "Keeping Your Callsign Correct" below.
 - **My Channels** — a searchable, expandable folder tree of every TAK channel you have access to, each one marked Read, Write, or Read-Write.
 
 ## Downloading and Enrolling a TAK Client
-
-Getting a device onto the network is a two-step process: download the app, then enroll it.
-
+Most people only need the TAK.NZ app or CloudTAK. Both sign in with your TAK.NZ account and need no enrollment. The advanced clients (ATAK, TAK Aware, TAKX) are enrolled with a certificate after you install them.
 ### Step 1: Download
-
-The Downloads page (`/downloads`) links to the official TAK client for your device's platform:
-
-- **Android** — ATAK, via TAK.gov (recommended) or the Google Play Store.
-- **iOS** — TAK Aware (recommended) or iTAK.
-- **Windows** — WinTAK.
-- **CloudTAK** — if your deployment offers it, a link appears below the download grid; this runs entirely in a web browser and needs no install at all, on any operating system.
-
-### Step 2: Enroll
-
-Open the Enrollment page (`/enrollment`, also linked from your Dashboard's "Add Device" button). You'll see a summary of what will be enrolled — your TAK Server address, username, callsign, colour, role, and how many active devices you already have — nothing is created yet at this point.
-
-When you're ready, click **Generate Enrollment Data**. This creates a one-time enrollment code valid for 30 minutes, shown across four tabs:
-
+The Downloads page (`/downloads`) has two tiers.
+**Recommended — no enrollment needed**
+- **TAK.NZ app** (iOS and Android) — links to the app's download page. The Android app can be installed directly from there now; the App Store version is coming soon.
+- **CloudTAK** — if your deployment offers it, a link to the web client. It runs in any browser and needs no install, on any operating system.
+**Advanced clients — enrollment required**
+- **Android** — ATAK, via TAK.gov.
+- **iOS** — TAK Aware, via the App Store.
+- **Windows and Linux** — TAKX, via TAK.gov.
+### Step 2: Enroll an advanced client
+Skip this step if you use the TAK.NZ app or CloudTAK.
+Open the Enrollment page (`/enrollment`, also linked from your Dashboard's "Enroll Advanced Client" button). You'll see a summary of what will be enrolled — your TAK Server address, username, callsign, colour, role, and how many active devices you already have — nothing is created yet at this point.
+When you're ready, click **Generate Enrollment Data**. This creates a one-time enrollment code valid for 30 minutes, shown across three tabs:
 - **ATAK** (Android) — if you're viewing this page on the Android device itself, you'll see a direct "Enroll this device now" link. Otherwise, open the TAK app on your Android device and scan the QR code shown here with a *different* device or camera (you can't scan your own screen).
 - **TAK Aware** (iOS) — same QR code, with TAK Aware's own menu steps ("Connect to a TAK Server" → "Scan Android QR code").
-- **iTAK** — its own QR code and iTAK-specific steps.
-- **Manual / WinTAK** — if your client can't scan a QR code, this tab gives you everything to type in by hand: server address, port, username, and a password you can copy to your clipboard (it's never shown as plain text).
-
+- **TAKX / Manual** (Windows and Linux) — TAKX can't scan a QR code, so this tab gives you everything to type into its TAK Server dialog: name, address, port, username, and a password you can copy to your clipboard (it's never shown as plain text).
 A countdown shows how long you have before the code expires. Your enrolled device's certificate is valid for about a year.
 
 ### Certificate Renewal and Expiry Emails

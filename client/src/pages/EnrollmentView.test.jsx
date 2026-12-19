@@ -108,7 +108,7 @@ describe('EnrollmentView (mounted)', () => {
     sessionStorage.clear()
     // Default: preview resolves cleanly for every test unless overridden.
     enrollmentAPI.previewSelf.mockResolvedValue({ data: { preview: buildPreviewFixture() } })
-    // Default: the WinTAK/Manual tab's configurable Description fetch
+    // Default: the TAKX/Manual tab's configurable Name fetch
     // resolves to the same default the server itself falls back to,
     // unless a test overrides it.
     configAPI.getPublic.mockResolvedValue({ data: { enrollment_manual_description: 'TAK.NZ' } })
@@ -285,7 +285,7 @@ describe('EnrollmentView (mounted)', () => {
     expect(list.textContent).toContain('Device Registration')
     expect(list.textContent).toContain('Enrollment Duration')
     expect(list.textContent).toContain('Client Software')
-    expect(list.textContent).toContain('ATAK, TAK Aware, iTAK or WinTAK must')
+    expect(list.textContent).toContain('ATAK, TAK Aware or TAKX must')
 
     const installedLink = Array.from(list.querySelectorAll('a')).find((a) => a.textContent === 'installed')
     expect(installedLink).toBeTruthy()
@@ -363,7 +363,7 @@ describe('EnrollmentView (mounted)', () => {
       const notice = findNotice()
       expect(notice).toBeTruthy()
       expect(notice.textContent).toContain(
-        'To enroll TAK Aware or iTAK on this device, tap "Generate Enrollment Data" from a different device, then scan the QR code it shows using this device\'s camera.'
+        'To enroll TAK Aware on this device, tap "Generate Enrollment Data" from a different device, then scan the QR code it shows using this device\'s camera.'
       )
       expect(notice.className).toContain('bg-blue-50')
       expect(notice.className).not.toContain('bg-green-50')
@@ -783,14 +783,8 @@ describe('EnrollmentView (mounted)', () => {
     expect(container.querySelectorAll('img').length).toBe(1)
     expect(container.querySelector('img[alt="ATAK enrollment QR code"]')).not.toBeNull()
 
-    // The iTAK QR renders only on its own tab.
-    const itakTab = Array.from(container.querySelectorAll('button[role="tab"]')).find(
-      (button) => button.textContent === 'iTAK'
-    )
-    await act(async () => {
-      itakTab.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    })
-    expect(container.querySelector('img[alt="iTAK enrollment QR code"]')).not.toBeNull()
+    // There is no iTAK tab, so no iTAK QR code renders anywhere.
+    expect(container.querySelector('img[alt="iTAK enrollment QR code"]')).toBeNull()
   })
 
   // ── Bugfix: ATAK and TAK Aware split into distinct tabs ────────────────
@@ -808,7 +802,7 @@ describe('EnrollmentView (mounted)', () => {
       )
     const tabPane = () => container.querySelector('[role="tablist"]').nextElementSibling
 
-    it('renders four separate tabs -- ATAK, TAK Aware, iTAK, WinTAK / Manual -- not a combined ATAK/TAK Aware tab', async () => {
+    it('renders three separate tabs -- ATAK, TAK Aware, TAKX / Manual -- not a combined ATAK/TAK Aware tab', async () => {
       const enrollment = buildEnrollmentFixture()
       enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
       await mount()
@@ -819,11 +813,13 @@ describe('EnrollmentView (mounted)', () => {
       await flush()
 
       const tabs = Array.from(container.querySelectorAll('button[role="tab"]'))
-      expect(tabs).toHaveLength(4)
+      expect(tabs).toHaveLength(3)
       expect(findTab('ATAK')).toBeTruthy()
       expect(findTab('TAK Aware')).toBeTruthy()
-      expect(findTab('iTAK')).toBeTruthy()
-      expect(findTab('WinTAK')).toBeTruthy()
+      expect(findTab('TAKX')).toBeTruthy()
+      // iTAK and WinTAK are no longer offered.
+      expect(findTab('iTAK')).toBeUndefined()
+      expect(findTab('WinTAK')).toBeUndefined()
       // The two used to share one combined tab -- this exact joined phrase
       // must no longer appear anywhere.
       expect(container.textContent).not.toContain('ATAK / TAK Aware')
@@ -869,7 +865,7 @@ describe('EnrollmentView (mounted)', () => {
       expect(tabPane().textContent).not.toContain('open your camera app')
     })
 
-    it('links the word "installed" to /downloads on the ATAK, TAK Aware and iTAK tabs', async () => {
+    it('links the word "installed" to /downloads on the ATAK and TAK Aware tabs', async () => {
       const enrollment = buildEnrollmentFixture()
       enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
       await mount()
@@ -894,15 +890,9 @@ describe('EnrollmentView (mounted)', () => {
       expect(link).toBeTruthy()
       expect(link.getAttribute('href')).toBe('/downloads')
 
-      await act(async () => {
-        findTab('iTAK').dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      })
-      link = installedLinkIn()
-      expect(link).toBeTruthy()
-      expect(link.getAttribute('href')).toBe('/downloads')
     })
 
-    it('renders the iTAK version requirement as the first bullet, not a separate "Note:" paragraph', async () => {
+    it('renders an OS logo <svg> in front of every one of the three tab labels', async () => {
       const enrollment = buildEnrollmentFixture()
       enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
       await mount()
@@ -912,27 +902,7 @@ describe('EnrollmentView (mounted)', () => {
       })
       await flush()
 
-      await act(async () => {
-        findTab('iTAK').dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      })
-
-      expect(tabPane().textContent).not.toContain('Note:')
-      const items = Array.from(tabPane().querySelectorAll('li'))
-      expect(items.length).toBeGreaterThan(0)
-      expect(items[0].textContent).toContain('iTAK version 2.12.3 or later must already be installed')
-    })
-
-    it('renders an OS logo <svg> in front of every one of the four tab labels', async () => {
-      const enrollment = buildEnrollmentFixture()
-      enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
-      await mount()
-      await flush()
-      await act(async () => {
-        findGenerateButton().dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      })
-      await flush()
-
-      for (const substring of ['ATAK', 'TAK Aware', 'iTAK', 'WinTAK']) {
+      for (const substring of ['ATAK', 'TAK Aware', 'TAKX']) {
         const tab = findTab(substring)
         expect(tab, `no tab found containing "${substring}"`).toBeTruthy()
         expect(tab.querySelector('svg'), `tab containing "${substring}" has no logo`).not.toBeNull()
@@ -942,7 +912,7 @@ describe('EnrollmentView (mounted)', () => {
     // Bugfix (twice regressed): a single non-wrapping row either
     // truncated "TAK Aware" to "Aware" to fit a phone width, or (when
     // fixed with `overflow-x-auto`) produced a spurious scrollbar on
-    // desktop where nothing needed scrolling. The tab strip is now a 2x2
+    // desktop where nothing needed scrolling. The tab strip is now a 3-column
     // grid below `sm` (never abbreviates) and a plain flex row at `sm:`
     // and up with no `overflow-x-auto` anywhere.
     it('renders the "TAK Aware" tab label in full, never abbreviated to "Aware"', async () => {
@@ -1080,8 +1050,94 @@ describe('EnrollmentView (mounted)', () => {
     expect(container.textContent).toContain(first.username)
   })
 
-  // ── Manual entry / WinTAK tab ────────────────────────────────────────
-  describe('the WinTAK / Manual tab', () => {
+  // ── The "no enrollment needed" callout and the advanced-client framing ──
+  describe('the recommended-clients callout', () => {
+    const calloutOf = () =>
+      Array.from(container.querySelectorAll('div')).find(
+        (el) => el.className.includes('bg-blue-50') && el.textContent.includes('You do not need to enroll')
+      )
+
+    it('titles the page for advanced clients and names ATAK, TAK Aware and TAKX only', async () => {
+      await mount()
+      await flush()
+
+      expect(container.querySelector('h1').textContent).toBe('Enroll an Advanced TAK Client')
+      const subtitle = container.querySelector('h1').nextElementSibling.textContent
+      expect(subtitle).toContain('ATAK, TAK Aware and TAKX only')
+      expect(container.textContent).not.toMatch(/iTAK|WinTAK/)
+    })
+
+    it('tells a personal enrollee that the TAK.NZ app and CloudTAK need no enrollment, linking to each and to Downloads', async () => {
+      configAPI.getPublic.mockResolvedValue({
+        data: {
+          enrollment_manual_description: 'TAK.NZ',
+          tak_app_url: 'https://app.tak.nz/',
+          cloudtak_url: 'https://map.example.nz',
+        },
+      })
+      await mount()
+      await flush()
+
+      const callout = calloutOf()
+      // Anti-vacuity: the callout was found before asserting on it.
+      expect(callout).toBeTruthy()
+      expect(callout.textContent).toContain('Using the TAK.NZ app or CloudTAK? You do not need to enroll.')
+      expect(callout.textContent).toContain('Enrollment is only for ATAK, TAK Aware and TAKX.')
+      const hrefs = Array.from(callout.querySelectorAll('a')).map((a) => a.getAttribute('href'))
+      expect(hrefs).toEqual(['https://app.tak.nz/', 'https://map.example.nz', '/downloads'])
+      // The external links open safely.
+      for (const a of Array.from(callout.querySelectorAll('a')).slice(0, 2)) {
+        expect(a.getAttribute('rel')).toBe('noopener')
+      }
+      // The icon is decorative; the state is carried by the text above.
+      expect(callout.querySelector('svg').getAttribute('aria-hidden')).toBe('true')
+    })
+
+    it('omits an app or CloudTAK link whose URL is not configured, keeping the Downloads link', async () => {
+      configAPI.getPublic.mockResolvedValue({
+        data: { enrollment_manual_description: 'TAK.NZ', tak_app_url: null, cloudtak_url: null },
+      })
+      await mount()
+      await flush()
+
+      const callout = calloutOf()
+      expect(callout).toBeTruthy()
+      expect(Array.from(callout.querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual(['/downloads'])
+    })
+
+    it('is not shown when enrolling a team-owned device, which always needs a certificate', async () => {
+      enrollmentAPI.previewSelf.mockResolvedValue({
+        data: { preview: buildPreviewFixture({ principalKind: 'device', username: 'AUK-DZP39HRH' }) },
+      })
+      await mount()
+      await flush()
+
+      expect(container.textContent).toContain('Enrollment Data')
+      expect(calloutOf()).toBeUndefined()
+    })
+  })
+
+  // ── TAKX tab logos and tab grid ────────────────────────────────────────
+  it('shows both the Windows and Linux logos on the TAKX / Manual tab, and lays the three tabs out in three columns below sm', async () => {
+    const enrollment = buildEnrollmentFixture()
+    enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
+    await mount()
+    await flush()
+    await act(async () => {
+      findGenerateButton().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await flush()
+
+    const takxTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((button) =>
+      button.textContent.includes('TAKX')
+    )
+    expect(takxTab).toBeTruthy()
+    expect(takxTab.querySelectorAll('svg')).toHaveLength(2)
+    expect(container.querySelector('[role="tablist"]').className).toContain('grid-cols-3')
+  })
+
+  // ── Manual entry / TAKX tab ──────────────────────────────────────────
+  describe('the TAKX / Manual tab', () => {
     const setUp = async () => {
       const enrollment = buildEnrollmentFixture()
       enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
@@ -1092,7 +1148,7 @@ describe('EnrollmentView (mounted)', () => {
       })
       await flush()
       const manualTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((button) =>
-        button.textContent.includes('WinTAK')
+        button.textContent.includes('TAKX')
       )
       await act(async () => {
         manualTab.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -1149,8 +1205,8 @@ describe('EnrollmentView (mounted)', () => {
     })
   })
 
-  // ── The expanded WinTAK/Manual field set ────────────────────────────
-  describe('the expanded WinTAK/Manual field set', () => {
+  // ── The expanded TAKX/Manual field set ──────────────────────────────
+  describe('the expanded TAKX/Manual field set', () => {
     const setUp = async (overrides = {}) => {
       const enrollment = buildEnrollmentFixture(overrides)
       enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
@@ -1161,7 +1217,7 @@ describe('EnrollmentView (mounted)', () => {
       })
       await flush()
       const manualTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((button) =>
-        button.textContent.includes('WinTAK')
+        button.textContent.includes('TAKX')
       )
       await act(async () => {
         manualTab.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -1169,14 +1225,17 @@ describe('EnrollmentView (mounted)', () => {
       return enrollment
     }
 
-    it('renders Description, Protocol, Host Address, Port, both fixed checkboxes, Username, and Password', async () => {
+    it('renders Name, Protocol, Address, Port, both fixed checkboxes, Username, and Password', async () => {
       const enrollment = await setUp()
 
-      expect(container.textContent).toContain('Description')
+      // TAKX's own labels for these two fields.
+      expect(container.textContent).toContain('Name')
+      expect(container.textContent).not.toContain('Description')
+      expect(container.textContent).not.toContain('Host Address')
       expect(container.textContent).toContain('TAK.NZ')
       expect(container.textContent).toContain('Protocol')
       expect(container.textContent).toContain('SSL')
-      expect(container.textContent).toContain('Host Address')
+      expect(container.textContent).toContain('Address')
       expect(container.textContent).toContain(enrollment.host)
       expect(container.textContent).toContain('Port')
       expect(container.textContent).toContain('8089')
@@ -1225,13 +1284,17 @@ describe('EnrollmentView (mounted)', () => {
       expect(indicator.className).not.toContain('bg-primary-600')
     })
 
-    it('renders the Description from WINTAK_MANUAL_DESCRIPTION (via GET /api/config/public) when configured', async () => {
+    it('renders the Name from WINTAK_MANUAL_DESCRIPTION (via GET /api/config/public) when configured', async () => {
       configAPI.getPublic.mockResolvedValue({ data: { enrollment_manual_description: 'Custom Org Name' } })
 
       await setUp()
 
       expect(container.textContent).toContain('Custom Org Name')
-      expect(container.textContent).not.toContain('TAK.NZ')
+      // Scoped to the Name field: the page's callout legitimately says
+      // "TAK.NZ app" elsewhere.
+      const nameTerm = Array.from(container.querySelectorAll('dt')).find((dt) => dt.textContent === 'Name')
+      expect(nameTerm).toBeTruthy()
+      expect(nameTerm.nextElementSibling.textContent).toBe('Custom Org Name')
     })
 
     it('falls back to the "TAK.NZ" default when the config fetch fails', async () => {
@@ -1242,14 +1305,14 @@ describe('EnrollmentView (mounted)', () => {
       expect(container.textContent).toContain('TAK.NZ')
     })
 
-    it('copies the Description, and the Host Address, via their own Copy buttons', async () => {
+    it('copies the Name, and the Address, via their own Copy buttons', async () => {
       const enrollment = await setUp()
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
 
       const descriptionCopyButton = Array.from(container.querySelectorAll('button[aria-label]')).find(
-        (button) => button.getAttribute('aria-label') === 'Copy description'
+        (button) => button.getAttribute('aria-label') === 'Copy name'
       )
       expect(descriptionCopyButton).toBeTruthy()
       await act(async () => {
@@ -1259,7 +1322,7 @@ describe('EnrollmentView (mounted)', () => {
       expect(writeText).toHaveBeenCalledWith('TAK.NZ')
 
       const hostCopyButton = Array.from(container.querySelectorAll('button[aria-label]')).find(
-        (button) => button.getAttribute('aria-label') === 'Copy host address'
+        (button) => button.getAttribute('aria-label') === 'Copy address'
       )
       expect(hostCopyButton).toBeTruthy()
       await act(async () => {
@@ -1270,13 +1333,13 @@ describe('EnrollmentView (mounted)', () => {
     })
 
     // Bugfix (mobile tap target too small): all four Manual-tab copy
-    // buttons (Description/Host Address/Username/Password) were bare
+    // buttons (Name/Address/Username/Password) were bare
     // h-4 w-4 icons with zero padding -- a ~16px hit target. -m-2 p-2
     // enlarges the hit box without inflating the row's own layout.
     it('enlarges all four copy buttons\' hit boxes via -m-2 p-2, without changing the icon\'s own rendered size', async () => {
       await setUp()
 
-      const labels = ['Copy description', 'Copy host address', 'Copy username', 'Copy password']
+      const labels = ['Copy name', 'Copy address', 'Copy username', 'Copy password']
       for (const label of labels) {
         const button = Array.from(container.querySelectorAll('button[aria-label]')).find(
           (el) => el.getAttribute('aria-label') === label

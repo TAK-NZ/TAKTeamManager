@@ -36,7 +36,7 @@ globalThis.React = React
 const TYPES_AND_LABELS = [
   [CLIENT_TYPES.CLOUDTAK, 'CloudTAK'],
   [CLIENT_TYPES.ANDROID, 'Android / ATAK'],
-  [CLIENT_TYPES.IOS, 'iOS / iTAK'],
+  [CLIENT_TYPES.IOS, 'iOS'],
   [CLIENT_TYPES.WINDOWS, 'Windows / WinTAK'],
   [CLIENT_TYPES.UNKNOWN, 'Unknown client type']
 ]

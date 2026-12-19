@@ -1,48 +1,42 @@
 import { useState, useEffect, Fragment } from 'react'
-import { XMarkIcon, MagnifyingGlassPlusIcon } from '@heroicons/react/24/outline'
-import { GooglePlayBadge, AppleAppStoreBadge, TakGovBadge, RecommendedOptionMarker, RecommendedOptionGlyph } from '../components/StoreBadges'
-import { AndroidPlatformLogo, ApplePlatformLogo, WindowsPlatformLogo } from '../components/PlatformLogos'
+import { Link } from 'react-router-dom'
+import { XMarkIcon, MagnifyingGlassPlusIcon, ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline'
+import { AppleAppStoreBadge, TakGovBadge, RecommendedOptionGlyph } from '../components/StoreBadges'
+import { AndroidPlatformLogo, ApplePlatformLogo, WindowsPlatformLogo, LinuxPlatformLogo } from '../components/PlatformLogos'
+import { useDeviceManagementEnabled } from '../components/UserDevicesModal'
 import FormattedDate, { DATE_PRECISION } from '../components/FormattedDate'
 import toast from 'react-hot-toast'
 import { configAPI, offlineMapsAPI } from '../services/api'
 
 /**
- * Downloads_Page (downloads-page-os-sections spec; supersedes the
- * takserver-enrollment Requirement 12 2x2-grid layout this page originally
- * shipped with).
+ * Downloads_Page: two tiers of TAK client.
  *
- * The page is organized by target operating system rather than by app
- * store: an Android_Section, an iOS_Section, and a Windows_Section, each
- * rendered by the shared `OsSection` sub-component below. A CloudTAK_Row
- * spanning all three OS_Sections is rendered below the grid, but only once
- * `configAPI.getPublic()`'s `cloudtak_url` field resolves non-null
- * (Criterion 4.6) -- see the fetch effect in the default-exported
- * component below.
+ * 1. Recommended clients, which sign in with the user's TAK.NZ account and
+ *    need NO enrollment: the TAK.NZ app (`tak_app_url` from the public
+ *    config, defaulting server-side to the app.tak.nz landing page) and
+ *    CloudTAK (`cloudtak_url`). Each tile renders only when its URL resolves
+ *    non-null, with no loading state in between, so a failed config fetch
+ *    simply shows no recommended tile (fail closed).
+ * 2. Advanced clients (ATAK, TAK Aware, TAKX), which must be enrolled with a
+ *    certificate from the Enrollment page. They are organised by target
+ *    operating system, each section rendered by the shared `OsSection`.
  *
- * Each OS_Section's header pairs a decorative Platform_Logo
- * (`aria-hidden="true"`, Criterion 6.8) with a visible OS name text label
- * (Criteria 1.4, 2.4, 2.6, 3.5) -- the logo never carries its own
- * accessible name since the adjacent text already names the platform.
+ * The advanced tier carries no "recommended" marker: the tier split itself
+ * says which clients to prefer, and each platform has a single route for ATAK
+ * and TAKX. iTAK, WinTAK and the Google Play route for ATAK are deliberately
+ * absent (iTAK is no longer maintained; WinTAK is replaced by TAKX; the
+ * Play Store build of ATAK lags the TAK.gov one).
  *
- * The Recommended_Option_Marker (`StoreBadges.jsx`) appears on exactly the
- * recommended Download_Route within each OS_Section (ATAK-via-TAK.gov in
- * Android_Section, TAK Aware in iOS_Section) and on no other route
- * (Criteria 1.2, 1.3, 2.2, 2.3). The same star/legend text is restated once
- * more as a footnote below all sections, at the page level, exactly once
- * (Criterion 7.2) -- unconditional and unchanged from before this
- * restructuring.
+ * The link to the Enrollment page appears only while device management is
+ * on (the same probe that shows the Enrollment nav item), because with it
+ * off that page can only show a configuration error.
  *
  * Every badge renders at the SAME visible size (`BADGE_CLASSNAME`, fixed
- * height with `w-auto`) regardless of its own intrinsic SVG dimensions
- * (Criterion 7.3) -- see the original doc comment history in this file's
- * git log for why (Google Play's 180 x 53.333 viewBox against Apple/TAK.gov's
- * 135 x 40).
+ * height with `w-auto`) regardless of its own intrinsic SVG dimensions.
  *
- * This page fetches nothing yet in this task: every link is a static
- * external target, so it adds NO entry to
- * `server/config/permissions.registry.js`. Its reachability is a client
- * routing fact (the nav item and the `/downloads` route are both ungated,
- * per `Layout.jsx`), not an authorization one (Criterion 7.4).
+ * Reachability is a client routing fact (the nav item and the `/downloads`
+ * route are both ungated, per `Layout.jsx`), not an authorization one, so
+ * this page adds NO entry to `server/config/permissions.registry.js`.
  */
 
 /**
@@ -54,22 +48,15 @@ import { configAPI, offlineMapsAPI } from '../services/api'
  */
 const BADGE_CLASSNAME = 'h-10 w-auto'
 
+// Each TakGovBadge anchor carries its own aria-label, so ATAK's and TAKX's
+// links have distinct accessible names even though they reuse one badge.
 const ANDROID_ROUTES = [
   {
     key: 'atak-tak-gov',
     href: 'https://tak.gov/products/atak-civ',
     label: 'ATAK',
     Badge: TakGovBadge,
-    recommended: true,
-    badgeAriaLabel: undefined,
-  },
-  {
-    key: 'atak-civ-google-play',
-    href: 'https://play.google.com/store/apps/details?id=com.atakmap.app.civ',
-    label: 'ATAK',
-    Badge: GooglePlayBadge,
-    recommended: false,
-    badgeAriaLabel: undefined,
+    badgeAriaLabel: 'Get it from TAK.gov — ATAK',
   },
 ]
 
@@ -79,31 +66,17 @@ const IOS_ROUTES = [
     href: 'https://apps.apple.com/in/app/tak-aware/id6738631659',
     label: 'TAK Aware',
     Badge: AppleAppStoreBadge,
-    recommended: true,
-    badgeAriaLabel: undefined,
-  },
-  {
-    key: 'itak-apple',
-    href: 'https://apps.apple.com/us/app/itak/id1561656396',
-    label: 'iTAK',
-    Badge: AppleAppStoreBadge,
-    recommended: false,
     badgeAriaLabel: undefined,
   },
 ]
 
-// Windows_Section's single WinTAK route. `badgeAriaLabel` gives this
-// route's TakGovBadge reuse a distinct accessible name from the
-// ATAK-via-TAK.gov route's own TakGovBadge use (Criteria 3.6, 3.7) -- see
-// OsSection's `aria-label` override below.
-const WINDOWS_ROUTES = [
+const DESKTOP_ROUTES = [
   {
-    key: 'wintak-tak-gov',
-    href: 'https://tak.gov/products/wintak-civ',
-    label: 'WinTAK',
+    key: 'takx-tak-gov',
+    href: 'https://tak.gov/products/takx-civ',
+    label: 'TAKX',
     Badge: TakGovBadge,
-    recommended: false,
-    badgeAriaLabel: 'Get it from TAK.gov — WinTAK',
+    badgeAriaLabel: 'Get it from TAK.gov — TAKX',
   },
 ]
 
@@ -131,8 +104,9 @@ const OFFLINE_MAP_GROUP_META = [
   {
     key: 'north-island',
     heading: 'North Island',
-    // The three topographic groups + Marine are usable in both apps.
-    compatibility: 'Topographic · ATAK + TAK Aware',
+    // The three topographic groups + Marine are usable in ATAK, TAK Aware and
+    // TAKX (TAKX imports raster MBTiles through its Load Imagery Files dialog).
+    compatibility: 'Topographic · ATAK + TAK Aware + TAKX',
     // One representative topographic preview per island (the topo style is the
     // same LINZ Topo50 look everywhere, but a per-island sample reads as more
     // relevant than one shared image). Still one image per SECTION, never per
@@ -143,28 +117,28 @@ const OFFLINE_MAP_GROUP_META = [
   {
     key: 'south-island',
     heading: 'South Island',
-    compatibility: 'Topographic · ATAK + TAK Aware',
+    compatibility: 'Topographic · ATAK + TAK Aware + TAKX',
     previewSrc: '/assets/maps/topographic-south-island.png',
     previewAlt: 'Example South Island topographic map: LINZ Topo50 with relief shading',
   },
   {
     key: 'chatham-islands',
     heading: 'Chatham Islands',
-    compatibility: 'Topographic · ATAK + TAK Aware',
+    compatibility: 'Topographic · ATAK + TAK Aware + TAKX',
     previewSrc: '/assets/maps/topographic-chatham-islands.png',
     previewAlt: 'Example Chatham Islands topographic map: LINZ Topo50 with relief shading',
   },
   {
     key: 'marine',
     heading: 'Marine',
-    compatibility: 'Charts · ATAK + TAK Aware',
+    compatibility: 'Charts · ATAK + TAK Aware + TAKX',
     previewSrc: '/assets/maps/marine-example.png',
     previewAlt: 'Example marine chart: LINZ nautical charts',
   },
   {
     key: 'vector',
     heading: 'Vector Basemaps',
-    // Vector is the one ATAK-only group.
+    // Vector is the one ATAK-only group: TAKX has no vector-tile support.
     compatibility: 'Basemap · ATAK only',
     previewSrc: '/assets/maps/vector-example.png',
     previewAlt: 'Example vector basemap: styled roads, labels and landcover',
@@ -544,13 +518,13 @@ function OfflineMapsCard() {
       <div className="space-y-2">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Offline Maps</h2>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Download offline map files (.mbtiles) to your phone and load them into ATAK or
-          TAK Aware. These are large files — download over Wi-Fi where you can.
+          Download offline map files (.mbtiles) and load them into ATAK, TAK Aware or
+          TAKX. These are large files — download over Wi-Fi where you can.
         </p>
         {/* App-compatibility legend, stated in text (never colour alone). */}
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          ATAK supports all maps. TAK Aware supports the topographic and marine maps only —
-          the vector basemaps are ATAK-only.
+          ATAK supports all maps. TAK Aware and TAKX support the topographic and marine maps
+          only — the vector basemaps are ATAK-only.
         </p>
       </div>
 
@@ -605,6 +579,11 @@ function OfflineMapsCard() {
           download the file, open the <Token>Files</Token> app, long-press the{' '}
           <Token>.mbtiles</Token> file, tap <Token>Share</Token>, and choose{' '}
           <Token>TAK Aware</Token>.
+        </p>
+        <p>
+          <span className="font-medium text-gray-700 dark:text-gray-300">TAKX (Windows, Linux):</span>{' '}
+          download the <Token>.mbtiles</Token> file to a folder you will keep it in, then use{' '}
+          <Token>Load Imagery Files</Token> in TAKX's layers menu and select the file.
         </p>
       </div>
     </div>
@@ -694,50 +673,35 @@ function QrHandoff() {
 }
 
 /**
- * OsSection (downloads-page-os-sections design.md, "Downloads.jsx
- * (restructured)"): one Android_Section/iOS_Section/Windows_Section column.
- * Defined in this file rather than extracted -- it has a single caller.
+ * OsSection: one OS column of the Advanced clients grid. Defined in this file
+ * rather than extracted -- it has a single caller.
  *
- * Renders the section header (decorative `PlatformLogo` beside the visible
- * `osLabel` text) and the routes list: each route's label, its
- * Recommended_Option_Marker when `recommended`, and a badge anchor carrying
- * `rel="noopener"`, `target="_blank"`, and an optional `aria-label`
- * override (`badgeAriaLabel`) applied only when present -- used by the
- * WinTAK route (task 7.2) to give its `TakGovBadge` reuse a distinct
- * accessible name from the ATAK-via-TAK.gov route's own `TakGovBadge` use.
+ * Renders the section header (decorative platform logo(s) beside the visible
+ * `osLabel` text, so the logos never carry their own accessible name) and
+ * the routes list: each route's label and a badge anchor carrying
+ * `rel="noopener"`, `target="_blank"` and an optional `aria-label` override
+ * (`badgeAriaLabel`) so two routes that reuse one badge keep distinct
+ * accessible names.
  */
-function OsSection({ PlatformLogo, osLabel, routes }) {
-  // `sm:pb-0`/`sm:pt-0` still apply once the grid leaves single-column (2
-  // or 3 columns), but the horizontal `px-6`/first-last edge trim only
-  // makes sense once the vertical divider itself exists, which is now
-  // `md:` (see the grid's own `md:divide-x` above) rather than `sm:`.
-  //
-  // Bugfix: below `sm` the grid's own `divide-y` (active only there --
-  // `sm:divide-y-0` turns it off at `sm:` and up) draws a horizontal rule
-  // between stacked sections. `pb-8` alone left a gap BEFORE that rule but
-  // none AFTER it, so the rule sat flush against the next section's own
-  // heading -- reported as the divider "overlapping" the iOS/Windows
-  // text. `pt-8 first:pt-0` mirrors the existing `pb-8` pattern: every
-  // section but the first (which needs no leading gap, matching
-  // `divide-y`'s own "no rule before the first child" behaviour) gets
-  // breathing room below the rule too. `sm:pt-0` keeps desktop's
-  // side-by-side row alignment unaffected, exactly like `sm:pb-0` already
-  // does for the bottom.
+function OsSection({ PlatformLogos, osLabel, routes }) {
+  // The padding classes keep the stacked (below `sm`) layout from putting the
+  // grid's own `divide-y` rule flush against the next section's heading:
+  // `pb-8 pt-8 first:pt-0` gives breathing room both before and after the
+  // rule, and `sm:pb-0 sm:pt-0` restores row alignment once the grid has
+  // columns. The horizontal inset only applies once the vertical divider
+  // exists (`md:`).
   return (
     <div className="flex flex-col gap-6 pb-8 pt-8 first:pt-0 sm:pb-0 sm:pt-0 md:px-6 first:md:pl-0 last:md:pr-0">
       <div className="flex items-center gap-2 justify-center">
-        <PlatformLogo className="h-5 w-5 text-gray-700 dark:text-gray-300" aria-hidden="true" />
-        <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{osLabel}</h2>
+        {PlatformLogos.map((PlatformLogo, index) => (
+          <PlatformLogo key={index} className="h-5 w-5 text-gray-700 dark:text-gray-300" aria-hidden="true" />
+        ))}
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{osLabel}</h3>
       </div>
       <div className="flex flex-col items-center gap-6">
-        {routes.map(({ key, href, label, Badge, recommended, badgeAriaLabel }) => (
+        {routes.map(({ key, href, label, Badge, badgeAriaLabel }) => (
           <div key={key} className="flex flex-col items-center text-center gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                {label}
-              </span>
-              {recommended && <RecommendedOptionMarker />}
-            </div>
+            <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{label}</span>
             <a
               href={href}
               target="_blank"
@@ -754,26 +718,77 @@ function OsSection({ PlatformLogo, osLabel, routes }) {
   )
 }
 
+/** The host part of a configured URL, for display beside a button. */
+function displayHost(url) {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+/**
+ * RecommendedTile: one no-enrollment client. The "Recommended" label is real
+ * text beside a decorative star, so the state is never carried by colour or
+ * the glyph alone. The call-to-action is an external link styled as a button.
+ */
+function RecommendedTile({ icon, title, platforms, description, ctaLabel, href }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border-2 border-primary-500 bg-primary-50 dark:bg-gray-900 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="flex items-center gap-3">
+          {icon}
+          <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100 whitespace-nowrap">{title}</h3>
+        </div>
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700 dark:text-primary-500">
+          <RecommendedOptionGlyph className="h-3.5 w-3.5" />
+          Recommended
+        </span>
+      </div>
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
+        {platforms.map(({ Logo, label }) => (
+          <li key={label} className="inline-flex items-center gap-1.5">
+            <Logo className="h-4 w-4 text-gray-700 dark:text-gray-300" aria-hidden="true" />
+            {label}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-gray-700 dark:text-gray-300">{description}</p>
+      <div className="mt-auto flex flex-wrap items-center gap-3 pt-1">
+        <a href={href} target="_blank" rel="noopener" className="btn-primary inline-flex items-center gap-2 text-sm">
+          {ctaLabel}
+          <ArrowTopRightOnSquareIcon className="h-4 w-4" aria-hidden="true" />
+        </a>
+        <span className="text-sm text-gray-600 dark:text-gray-300">{displayHost(href)}</span>
+      </div>
+    </div>
+  )
+}
+
 export default function Downloads() {
-  // CloudTAK_Row's data source (design.md "The CloudTAK_Row fetch"): a
-  // mount-only fetch of the Public_Config_Endpoint's `cloudtak_url` field.
-  // `cloudTakUrl` starts `null`, so a rejected fetch is indistinguishable
-  // from a successful `{ cloudtak_url: null }` response -- fail-closed per
-  // Criterion 4.6's spirit, extended to the network-failure case.
+  // Both recommended tiles' data source: a mount-only fetch of the public
+  // config. Each URL starts `null`, so a rejected fetch is indistinguishable
+  // from a successful `null` (fail closed: no tile).
   const [cloudTakUrl, setCloudTakUrl] = useState(null)
+  const [takAppUrl, setTakAppUrl] = useState(null)
+  const deviceMgmtEnabled = useDeviceManagementEnabled()
 
   useEffect(() => {
     let cancelled = false
     configAPI.getPublic()
       .then((response) => {
-        if (!cancelled) setCloudTakUrl(response.data?.cloudtak_url ?? null)
+        if (cancelled) return
+        setCloudTakUrl(response.data?.cloudtak_url ?? null)
+        setTakAppUrl(response.data?.tak_app_url ?? null)
       })
       .catch(() => {
-        // Fail closed: cloudTakUrl's initial state is already null, so no
-        // action is needed beyond not throwing.
+        // Fail closed: both URLs are already null, so no action is needed
+        // beyond not throwing.
       })
     return () => { cancelled = true }
   }, [])
+
+  const hasRecommended = Boolean(takAppUrl || cloudTakUrl)
 
   return (
     <div className="space-y-6">
@@ -784,89 +799,91 @@ export default function Downloads() {
         </p>
       </div>
 
-      <div className="card space-y-6">
-        {/* Section heading, matching the Offline Maps card's heading style, so
-            the two sections read as peers ("get the app" then "get the maps"). */}
+      <div className="card space-y-8">
         <div className="space-y-2">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">TAK Clients</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            Install one of the TAK clients below, then enroll it from the Enrollment page.
-          </p>
-        </div>
-
-        {/* `sm:grid-cols-2 md:grid-cols-3` (rather than jumping straight
-            from 1 to 3 columns at `sm:`) gives a landscape phone or small
-            tablet (~640-767px) a 2-up layout instead of a cramped 3-up
-            one; a true phone-portrait viewport still gets the 1-column
-            stacked layout below `sm:`, unchanged. The divider classes
-            follow the same two-step promotion: no dividers until 2
-            columns exist (`sm:`), then the vertical divider only once 3
-            columns exist (`md:`). */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-8 divide-y divide-gray-200 dark:divide-gray-700 sm:divide-y-0 md:divide-x">
-          <OsSection PlatformLogo={AndroidPlatformLogo} osLabel="Android" routes={ANDROID_ROUTES} />
-          <OsSection PlatformLogo={ApplePlatformLogo} osLabel="iOS" routes={IOS_ROUTES} />
-          <OsSection PlatformLogo={WindowsPlatformLogo} osLabel="Windows" routes={WINDOWS_ROUTES} />
-        </div>
-
-        {/* CloudTAK_Row (Requirement 4): a sibling block below the
-            3-column grid, inside the same .card, rather than a 4th grid
-            item with col-span-full (design.md Decision 2) -- this way the
-            row's markup carries no dependency on the grid's own column
-            count. Rendered only when cloudTakUrl resolves non-null
-            (Criterion 4.6); omitted entirely otherwise, with no loading
-            state in between. */}
-        {cloudTakUrl && (
-          <div className="mt-8 pt-8 border-t border-gray-200 dark:border-gray-700 flex flex-col items-center text-center gap-3">
-            <div className="flex items-center gap-2">
-              {/* TAK-NZ's own black-and-white CloudTAK mark: an SVG built
-                  from CloudTAK's own real vector
-                  (api/web/public/CloudTAKLogo.svg), gradient fill swapped
-                  for solid black plus a white outline (`paint-order`) --
-                  the vector equivalent of this deployment's actual
-                  install icon (cdk/src/cloudtak-oidc-setup/CloudTAKLogo.png),
-                  legible on any background with no backing shape needed.
-
-                  Bugfix: the mark's native aspect ratio is ~1.59:1 (wider
-                  than tall) -- forcing it into the SAME square `h-5 w-5`
-                  box the other three (near-square) Platform_Logos use
-                  stretched/squashed it vertically. `h-5 w-auto` lets the
-                  browser derive the width from the SVG's own viewBox
-                  instead of a fixed square, exactly like `BADGE_CLASSNAME`
-                  above already does for the store badges for the identical
-                  reason. */}
-              <img src="/assets/cloudtak-logo.svg" alt="" className="h-5 w-auto flex-shrink-0" aria-hidden="true" />
-              <span className="text-sm font-medium text-gray-900 dark:text-gray-100">CloudTAK</span>
-            </div>
-            <a
-              href={cloudTakUrl}
-              target="_blank"
-              rel="noopener"
-              className="text-sm text-primary-600 dark:text-primary-500 underline"
-            >
-              {cloudTakUrl}
-            </a>
-            <p className="max-w-md text-sm text-gray-500 dark:text-gray-400">
-              CloudTAK runs in any web browser — no install needed. Use it on Android, iOS,
-              Windows, or any other operating system with a browser, including macOS and Linux.
+          {hasRecommended && (
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Most people only need one of the options below. Sign in with your TAK.NZ account. No
+              enrollment is needed.
             </p>
+          )}
+        </div>
+
+        {hasRecommended && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {takAppUrl && (
+              <RecommendedTile
+                icon={
+                  <div className="h-12 w-12 flex-shrink-0 rounded-xl bg-gray-900 p-2 ring-1 ring-gray-200 dark:ring-gray-700">
+                    <img src="/assets/tak-nz-logo.svg" alt="" aria-hidden="true" className="h-full w-full" />
+                  </div>
+                }
+                title="TAK.NZ app"
+                platforms={[
+                  { Logo: ApplePlatformLogo, label: 'iPhone and iPad (App Store coming soon)' },
+                  { Logo: AndroidPlatformLogo, label: 'Android' },
+                ]}
+                description="Our own app for phones and tablets. The download page has the Android install now and shows when the App Store version is ready."
+                ctaLabel="Get the TAK.NZ app"
+                href={takAppUrl}
+              />
+            )}
+            {cloudTakUrl && (
+              <RecommendedTile
+                icon={
+                  <div className="h-12 w-12 flex-shrink-0 rounded-xl bg-white p-1.5 ring-1 ring-gray-200 dark:ring-gray-700">
+                    <img src="/assets/cloudtak-logo.svg" alt="" aria-hidden="true" className="h-full w-full object-contain" />
+                  </div>
+                }
+                title="CloudTAK"
+                platforms={[
+                  { Logo: WindowsPlatformLogo, label: 'Windows' },
+                  { Logo: ApplePlatformLogo, label: 'macOS' },
+                  { Logo: LinuxPlatformLogo, label: 'Linux' },
+                ]}
+                description="Runs in any web browser, including on a phone. Nothing to install, so it is the quickest way to get on the map."
+                ctaLabel="Open CloudTAK"
+                href={cloudTakUrl}
+              />
+            )}
           </div>
         )}
 
-        {/* Footnote legend (Criterion 7.2): the same glyph and the same
-            "Recommended option" text the markers above disclose on
-            hover/focus, stated once more as plain, always-visible text at
-            the page level -- not duplicated per OS_Section -- so the
-            meaning of the star does not depend on a reader finding and
-            triggering any one tooltip. */}
-        <p className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-700 flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-          <RecommendedOptionGlyph className="h-3.5 w-3.5" />
-          <span>Recommended option</span>
-        </p>
+        <div className={`space-y-6 ${hasRecommended ? 'border-t border-gray-200 dark:border-gray-700 pt-8' : ''}`}>
+          <div className="space-y-2">
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Advanced clients</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              ATAK, TAK Aware and TAKX are the wider TAK ecosystem's own apps, for people who need what
+              they add (for example ATAK plugins). Each one must be enrolled with a certificate after you
+              install it.
+              {deviceMgmtEnabled && (
+                <>
+                  {' '}Use the{' '}
+                  <Link to="/enrollment" className="text-primary-600 dark:text-primary-500 underline">
+                    Enrollment page
+                  </Link>
+                  .
+                </>
+              )}
+            </p>
+          </div>
+
+          {/* `sm:grid-cols-2 md:grid-cols-3` gives a landscape phone or small
+              tablet (~640-767px) a 2-up layout instead of a cramped 3-up one;
+              a phone in portrait gets the 1-column stacked layout. The
+              divider classes follow the same two-step promotion: none until 2
+              columns exist (`sm:`), then the vertical divider only once 3
+              columns exist (`md:`). */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-8 divide-y divide-gray-200 dark:divide-gray-700 sm:divide-y-0 md:divide-x">
+            <OsSection PlatformLogos={[AndroidPlatformLogo]} osLabel="Android" routes={ANDROID_ROUTES} />
+            <OsSection PlatformLogos={[ApplePlatformLogo]} osLabel="iOS" routes={IOS_ROUTES} />
+            <OsSection PlatformLogos={[WindowsPlatformLogo, LinuxPlatformLogo]} osLabel="Windows & Linux" routes={DESKTOP_ROUTES} />
+          </div>
+        </div>
       </div>
 
-      {/* Card 2: Offline Maps (offline-maps-download-design.md §4). LAYOUT
-          MOCK with dummy data -- always rendered here so we can see the
-          layout; in the real feature it renders only when the offline-maps
+      {/* Card 2: Offline Maps. Renders only when the offline-maps
           reachability probe returns a list. */}
       <OfflineMapsCard />
     </div>

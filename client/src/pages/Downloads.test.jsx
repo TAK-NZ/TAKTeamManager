@@ -6,19 +6,16 @@ import { MemoryRouter } from 'react-router-dom'
 import Downloads from './Downloads.jsx'
 import Layout from '../components/Layout.jsx'
 import { ThemeProvider } from '../contexts/ThemeContext.jsx'
-import { configAPI, offlineMapsAPI } from '../services/api'
+import { configAPI, offlineMapsAPI, deviceManagementAPI } from '../services/api'
+import { contrastRatio, resolveColorToken } from '../utils/contrast.js'
 
-// takserver-enrollment task 10.5 -- client example tests for the
-// Downloads_Page and its reachability (Requirements 10.11, 12.1, 12.6, 12.9).
-// Extended by downloads-page-os-sections task 7.4 for the per-OS
-// restructuring (Requirements 1, 2, 3, 4, 7) -- three OS_Sections
-// (Android: 2 routes, iOS: 2 routes, Windows: 1 route) plus the
-// data-driven CloudTAK_Row.
+// Client tests for the Downloads_Page and its reachability. The page has two
+// tiers: recommended clients that need no enrollment (the TAK.NZ app and
+// CloudTAK, each driven by a public-config URL) and advanced clients that do
+// (ATAK, TAK Aware, TAKX), one route per client in three OS sections.
 //
-// `client/src/components/storeBadgeFidelity.test.jsx` (task 10.4, a
-// DIFFERENT, already-completed spec) already covers the TAK_Gov_Badge's
-// exact geometry/text-free label and the Downloads_Page's exact link SET.
-// This file deliberately does not repeat any of that.
+// `client/src/components/storeBadgeFidelity.test.jsx` covers the badges' exact
+// geometry/text-free label. This file deliberately does not repeat that.
 //
 // This project has no `@testing-library/react` (absent from
 // `client/package.json` and from `client/node_modules`), so every subject
@@ -61,7 +58,7 @@ vi.mock('../services/api', () => ({
   // implementation. Tests that DO care override with
   // `mockResolvedValueOnce`/`mockRejectedValueOnce` before mounting --
   // consumed once, so they never leak into a later test.
-  configAPI: { getPublic: vi.fn().mockResolvedValue({ data: { cloudtak_url: null } }) },
+  configAPI: { getPublic: vi.fn().mockResolvedValue({ data: { cloudtak_url: null, tak_app_url: null } }) },
   // Downloads.jsx's Offline Maps card probes this on mount. Defaulted to
   // "feature off" (a rejected list, i.e. the 404 the server gives when the
   // router isn't mounted) so tests that don't care about offline maps get a
@@ -96,21 +93,20 @@ const PLAIN_USER = { userId: 99, first_name: 'Jamie', last_name: 'Doe' }
 
 /**
  * Locates one of the three OsSection roots by its visible header label
- * ('Android', 'iOS', 'Windows'), scoped to the 3-column grid rather than
- * the whole page -- so a query cannot accidentally match the CloudTAK_Row
- * or the footnote legend, neither of which carries an `<h2>`.
+ * ('Android', 'iOS', 'Windows & Linux'), scoped to the Advanced clients grid
+ * (the only grid with a vertical divider) rather than the whole page, so a
+ * query cannot match the recommended tiles.
  */
 function getOsSection(container, osLabel) {
-  const grid = container.querySelector('.card > div.grid')
+  const grid = container.querySelector('div.grid.md\\:divide-x')
   const sections = Array.from(grid?.children ?? [])
-  return sections.find((section) => section.querySelector('h2')?.textContent.trim() === osLabel)
+  return sections.find((section) => section.querySelector('h3')?.textContent.trim() === osLabel)
 }
 
 /**
  * Each OsSection's routes list is the section's second child; each route's
- * own cell is one child of that list, containing the label/marker div and
- * the badge anchor. Returned in render order, matching each OS array's
- * declared route order.
+ * own cell is one child of that list, containing the label and the badge
+ * anchor. Returned in render order.
  */
 function getRouteCells(section) {
   return Array.from(section.children[1]?.children ?? [])
@@ -118,10 +114,6 @@ function getRouteCells(section) {
 
 function cellHref(cell) {
   return cell.querySelector('a')?.getAttribute('href')
-}
-
-function cellHasMarker(cell) {
-  return cell.querySelector('.recommended-marker') !== null
 }
 
 /**
@@ -147,7 +139,7 @@ describe('Downloads reachability for a user with no team membership and no admin
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
-    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null } })
+    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null, tak_app_url: null } })
     // Offline maps default OFF (probe rejects) for these blocks; the tests
     // here concern the client-download grid + CloudTAK row, not offline maps.
     // Re-set here because vi.clearAllMocks() wipes the factory implementation.
@@ -301,244 +293,20 @@ describe('Downloads reachability for a user with no team membership and no admin
   })
 })
 
-describe("Recommended_Option_Marker's accessible name is queryable as text, not a title attribute (Criterion 12.6)", () => {
-  let container
-  let root
+const TAK_APP_URL = 'https://app.tak.nz/'
+const CLOUDTAK_URL = 'https://map.example.nz'
 
-  beforeEach(async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null } })
-    // Offline maps default OFF (probe rejects) for these blocks; the tests
-    // here concern the client-download grid + CloudTAK row, not offline maps.
-    // Re-set here because vi.clearAllMocks() wipes the factory implementation.
-    offlineMapsAPI.list.mockRejectedValue(new Error('feature off'))
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () => {
-      root.render(<Downloads />)
-    })
-    await flushEffects()
-  })
-
-  afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root.unmount()
-      })
-      root = null
-    }
-    container.remove()
-    globalThis.IS_REACT_ACT_ENVIRONMENT = false
-  })
-
-  it('exposes "Recommended option" as real, queryable text content', () => {
-    const markers = Array.from(container.querySelectorAll('span.sr-only')).filter(
-      (node) => node.textContent === 'Recommended option'
-    )
-
-    // Anti-vacuity before asserting anything further.
-    expect(markers.length).toBeGreaterThan(0)
-    for (const marker of markers) {
-      // Queryable as TEXT: `textContent` carries the accessible name, not an
-      // attribute a DOM query has to know to look for by name.
-      expect(marker.textContent.trim()).toBe('Recommended option')
-    }
-  })
-
-  it('carries the accessible name via NO `title` attribute anywhere on the page', () => {
-    // The source partial (`store_badges.ejs`) uses `title="Recommended
-    // option"`; `StoreBadges.jsx`'s `RecommendedOptionMarker` deliberately
-    // does not copy that attribute, because `title` is not disclosed on
-    // keyboard focus and screen-reader support for it is inconsistent. This
-    // asserts the divergence directly, rather than only asserting the
-    // replacement exists.
-    expect(container.querySelector('[title="Recommended option"]')).toBeNull()
-
-    // Broader sweep: no element on the whole page carries a `title`
-    // attribute at all, so a future regression could not reintroduce the
-    // marker's name under a differently-worded `title` either.
-    const anyTitleAttr = Array.from(container.querySelectorAll('*')).some((el) =>
-      el.hasAttribute('title')
-    )
-    expect(anyTitleAttr).toBe(false)
-  })
-})
-
-describe('The app-store badges live on Downloads.jsx (positive control, Criteria 12.1, 10.11)', () => {
-  // The move of the badges OFF the Enrollment_View is asserted from both
-  // sides, per the task. `EnrollmentView.test.jsx`'s "renders no app-store
-  // badge markup" test is the NEGATIVE side, already in place (task 9.9).
-  // This is the POSITIVE side: confirming the badge markup that left the
-  // Enrollment_View actually landed here, rather than having been deleted
-  // outright.
-  let container
-  let root
-
-  beforeEach(async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null } })
-    // Offline maps default OFF (probe rejects) for these blocks; the tests
-    // here concern the client-download grid + CloudTAK row, not offline maps.
-    // Re-set here because vi.clearAllMocks() wipes the factory implementation.
-    offlineMapsAPI.list.mockRejectedValue(new Error('feature off'))
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () => {
-      root.render(<Downloads />)
-    })
-    await flushEffects()
-  })
-
-  afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root.unmount()
-      })
-      root = null
-    }
-    container.remove()
-    globalThis.IS_REACT_ACT_ENVIRONMENT = false
-  })
-
-  it('renders the TAK_Gov_Badge (its signature 135x40 viewBox) on the Downloads_Page', () => {
-    expect(container.innerHTML).toContain('0 0 135 40')
-  })
-
-  it('renders all four original Store_Badge link targets plus the new WinTAK route on the Downloads_Page', () => {
-    const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
-    for (const href of [
-      'https://tak.gov/products/atak-civ',
-      'https://apps.apple.com/in/app/tak-aware/id6738631659',
-      'https://play.google.com/store/apps/details?id=com.atakmap.app.civ',
-      'https://apps.apple.com/us/app/itak/id1561656396',
-      'https://tak.gov/products/wintak-civ',
-    ]) {
-      expect(hrefs).toContain(href)
-    }
-  })
-})
-
-describe('Downloads_Page OS_Section content and structure (downloads-page-os-sections Requirements 1, 2, 3)', () => {
-  let container
-  let root
-
-  beforeEach(async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    configAPI.getPublic.mockResolvedValue({ data: { cloudtak_url: null } })
-    // Offline maps default OFF (probe rejects) for these blocks; the tests
-    // here concern the client-download grid + CloudTAK row, not offline maps.
-    // Re-set here because vi.clearAllMocks() wipes the factory implementation.
-    offlineMapsAPI.list.mockRejectedValue(new Error('feature off'))
-    container = document.createElement('div')
-    document.body.appendChild(container)
-    root = createRoot(container)
-    await act(async () => {
-      root.render(<Downloads />)
-    })
-    await flushEffects()
-  })
-
-  afterEach(async () => {
-    if (root) {
-      await act(async () => {
-        root.unmount()
-      })
-      root = null
-    }
-    container.remove()
-    globalThis.IS_REACT_ACT_ENVIRONMENT = false
-  })
-
-  it('renders exactly three OS_Sections: Android, iOS, Windows', () => {
-    const grid = container.querySelector('.card > div.grid')
-    expect(grid).not.toBeNull()
-    const labels = Array.from(grid.children)
-      .map((section) => section.querySelector('h2')?.textContent.trim())
-      .filter(Boolean)
-    expect(labels).toEqual(['Android', 'iOS', 'Windows'])
-  })
-
-  it('Android_Section contains exactly its two routes, with the Recommended_Option_Marker only on ATAK-via-TAK.gov (Criteria 1.1, 1.2, 1.3)', () => {
-    const section = getOsSection(container, 'Android')
-    expect(section).toBeTruthy()
-    const cells = getRouteCells(section)
-    expect(cells).toHaveLength(2)
-
-    const takGovCell = cells.find((c) => cellHref(c) === 'https://tak.gov/products/atak-civ')
-    const googlePlayCell = cells.find(
-      (c) =>
-        cellHref(c) === 'https://play.google.com/store/apps/details?id=com.atakmap.app.civ'
-    )
-    expect(takGovCell).toBeTruthy()
-    expect(googlePlayCell).toBeTruthy()
-    expect(cellHasMarker(takGovCell)).toBe(true)
-    expect(cellHasMarker(googlePlayCell)).toBe(false)
-  })
-
-  it('iOS_Section contains exactly its two routes, with the Recommended_Option_Marker only on TAK Aware (Criteria 2.1, 2.2, 2.3)', () => {
-    const section = getOsSection(container, 'iOS')
-    expect(section).toBeTruthy()
-    const cells = getRouteCells(section)
-    expect(cells).toHaveLength(2)
-
-    const takAwareCell = cells.find(
-      (c) => cellHref(c) === 'https://apps.apple.com/in/app/tak-aware/id6738631659'
-    )
-    const iTakCell = cells.find(
-      (c) => cellHref(c) === 'https://apps.apple.com/us/app/itak/id1561656396'
-    )
-    expect(takAwareCell).toBeTruthy()
-    expect(iTakCell).toBeTruthy()
-    expect(cellHasMarker(takAwareCell)).toBe(true)
-    expect(cellHasMarker(iTakCell)).toBe(false)
-  })
-
-  it('Windows_Section contains exactly one route (WinTAK), with no Recommended_Option_Marker (Criteria 3.1, 3.4)', () => {
-    const section = getOsSection(container, 'Windows')
-    expect(section).toBeTruthy()
-    const cells = getRouteCells(section)
-    expect(cells).toHaveLength(1)
-    expect(cellHref(cells[0])).toBe('https://tak.gov/products/wintak-civ')
-    expect(cellHasMarker(cells[0])).toBe(false)
-  })
-
-  it("the WinTAK anchor carries a distinct aria-label from the ATAK-via-TAK.gov anchor (Criteria 3.6, 3.7)", () => {
-    const winTakAnchor = Array.from(container.querySelectorAll('a')).find(
-      (a) => a.getAttribute('href') === 'https://tak.gov/products/wintak-civ'
-    )
-    const atakTakGovAnchor = Array.from(container.querySelectorAll('a')).find(
-      (a) => a.getAttribute('href') === 'https://tak.gov/products/atak-civ'
-    )
-
-    expect(winTakAnchor).toBeTruthy()
-    expect(atakTakGovAnchor).toBeTruthy()
-
-    // The WinTAK anchor carries its own accessible-name override, read
-    // directly via getAttribute (jsdom does not compute full
-    // accessible-name resolution).
-    expect(winTakAnchor.getAttribute('aria-label')).toBe('Get it from TAK.gov — WinTAK')
-
-    // The ATAK-via-TAK.gov anchor carries NO aria-label of its own -- its
-    // accessible name comes from its child SVG's own role="img"/aria-label,
-    // which this anchor must not shadow. Asserted by absence, so the two
-    // anchors are shown distinguishable rather than merely both present.
-    expect(atakTakGovAnchor.getAttribute('aria-label')).toBeNull()
-  })
-})
-
-describe('Downloads_Page CloudTAK_Row (downloads-page-os-sections Requirement 4)', () => {
+describe('Downloads_Page tiers', () => {
   let container
   let root
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    // Offline maps default OFF: the mount effect also probes offlineMapsAPI.list;
-    // an earlier block's vi.clearAllMocks() wiped the factory implementation, so
-    // restore a rejecting default here (these tests concern the CloudTAK row).
+    // Offline maps default OFF: an earlier block's vi.clearAllMocks() wiped the
+    // factory implementation, so restore a rejecting default.
     offlineMapsAPI.list.mockRejectedValue(new Error('feature off'))
+    deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: false })
     container = document.createElement('div')
     document.body.appendChild(container)
   })
@@ -555,216 +323,300 @@ describe('Downloads_Page CloudTAK_Row (downloads-page-os-sections Requirement 4)
     globalThis.IS_REACT_ACT_ENVIRONMENT = false
   })
 
-  const mountDownloads = async () => {
+  const mountDownloads = async (publicConfig = { cloudtak_url: null, tak_app_url: null }) => {
+    configAPI.getPublic.mockResolvedValueOnce({ data: publicConfig })
     root = createRoot(container)
     await act(async () => {
-      root.render(<Downloads />)
+      root.render(
+        <MemoryRouter>
+          <Downloads />
+        </MemoryRouter>
+      )
     })
     await flushEffects()
   }
 
-  it('renders exactly one CloudTAK_Row with the resolved href and visible text naming Android, iOS, Windows, and other operating systems when cloudtak_url resolves non-null (Criterion 4.1-4.3, 4.5)', async () => {
-    configAPI.getPublic.mockResolvedValueOnce({
-      data: { cloudtak_url: 'https://cloudtak.example.com' },
+  const getTile = (title) =>
+    Array.from(container.querySelectorAll('h3'))
+      .find((h) => h.textContent.trim() === title)
+      ?.closest('div.border-2')
+
+  describe('recommended clients (no enrollment needed)', () => {
+    it('renders a TAK.NZ app tile and a CloudTAK tile with their configured URLs, each labelled Recommended in text', async () => {
+      await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: TAK_APP_URL })
+
+      const appTile = getTile('TAK.NZ app')
+      const cloudTile = getTile('CloudTAK')
+      // Anti-vacuity: both tiles were found before asserting on them.
+      expect(appTile).toBeTruthy()
+      expect(cloudTile).toBeTruthy()
+
+      const appAnchor = appTile.querySelector('a')
+      const cloudAnchor = cloudTile.querySelector('a')
+      expect(appAnchor.getAttribute('href')).toBe(TAK_APP_URL)
+      expect(appAnchor.textContent).toContain('Get the TAK.NZ app')
+      expect(cloudAnchor.getAttribute('href')).toBe(CLOUDTAK_URL)
+      expect(cloudAnchor.textContent).toContain('Open CloudTAK')
+      expect(appAnchor.getAttribute('target')).toBe('_blank')
+      expect(appAnchor.getAttribute('rel')).toBe('noopener')
+      expect(cloudAnchor.getAttribute('rel')).toBe('noopener')
+
+      // The state is real text, not only a star glyph or a colour.
+      for (const tile of [appTile, cloudTile]) {
+        expect(tile.textContent).toContain('Recommended')
+      }
+      // The host is shown beside the button.
+      expect(appTile.textContent).toContain('app.tak.nz')
+      expect(cloudTile.textContent).toContain('map.example.nz')
     })
 
-    await mountDownloads()
+    it('says no enrollment is needed, and says the iOS App Store version is coming soon', async () => {
+      await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: TAK_APP_URL })
 
-    const cloudTakAnchors = Array.from(container.querySelectorAll('a')).filter(
-      (a) => a.getAttribute('href') === 'https://cloudtak.example.com'
-    )
-    expect(cloudTakAnchors).toHaveLength(1)
+      expect(container.textContent).toContain('No enrollment is needed')
+      expect(getTile('TAK.NZ app').textContent).toContain('App Store coming soon')
+    })
 
-    // Exactly one CloudTAK_Row, not duplicated within any OS_Section: only
-    // one "CloudTAK" heading-style label on the whole page.
-    const cloudTakLabels = Array.from(container.querySelectorAll('span')).filter(
-      (el) => el.textContent.trim() === 'CloudTAK'
-    )
-    expect(cloudTakLabels).toHaveLength(1)
+    it('renders only the CloudTAK tile when tak_app_url is null, and only the TAK.NZ app tile when cloudtak_url is null', async () => {
+      await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: null })
+      expect(getTile('CloudTAK')).toBeTruthy()
+      expect(getTile('TAK.NZ app')).toBeUndefined()
 
-    // rel="noopener" (Criterion 7.1) and no Recommended_Option_Marker
-    // (Criterion 4.4) on the CloudTAK_Row's own anchor.
-    expect(cloudTakAnchors[0].getAttribute('rel')).toBe('noopener')
-    const row = cloudTakAnchors[0].closest('div')
-    expect(row.querySelector('.recommended-marker')).toBeNull()
-
-    // Visible (non-sr-only) text naming all three OS_Sections plus other
-    // browser-capable operating systems.
-    const rowText = row.parentElement.textContent
-    expect(rowText).toContain('Android')
-    expect(rowText).toContain('iOS')
-    expect(rowText).toContain('Windows')
-    expect(rowText.toLowerCase()).toMatch(/other operating system/)
-  })
-
-  it('renders NO CloudTAK_Row when cloudtak_url resolves null (Criterion 4.6)', async () => {
-    configAPI.getPublic.mockResolvedValueOnce({ data: { cloudtak_url: null } })
-
-    await mountDownloads()
-
-    const cloudTakLabels = Array.from(container.querySelectorAll('span')).filter(
-      (el) => el.textContent.trim() === 'CloudTAK'
-    )
-    expect(cloudTakLabels).toHaveLength(0)
-    // Only the five OS_Section route anchors are present -- no sixth,
-    // CloudTAK-only anchor.
-    expect(container.querySelectorAll('a')).toHaveLength(5)
-  })
-
-  it('renders NO CloudTAK_Row when configAPI.getPublic rejects (fail-closed on network failure)', async () => {
-    configAPI.getPublic.mockRejectedValueOnce(new Error('network down'))
-
-    await mountDownloads()
-
-    const cloudTakLabels = Array.from(container.querySelectorAll('span')).filter(
-      (el) => el.textContent.trim() === 'CloudTAK'
-    )
-    expect(cloudTakLabels).toHaveLength(0)
-    expect(container.querySelectorAll('a')).toHaveLength(5)
-  })
-})
-
-describe('Downloads_Page cross-cutting behavior preserved after restructuring (Requirement 7)', () => {
-  let container
-  let root
-
-  beforeEach(() => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true
-    // Offline maps default OFF: the mount effect probes offlineMapsAPI.list;
-    // restore a rejecting default (an earlier block's clearAllMocks wiped it).
-    offlineMapsAPI.list.mockRejectedValue(new Error('feature off'))
-    container = document.createElement('div')
-    document.body.appendChild(container)
-  })
-
-  afterEach(async () => {
-    if (root) {
       await act(async () => {
         root.unmount()
       })
       root = null
-    }
-    container.remove()
-    globalThis.IS_REACT_ACT_ENVIRONMENT = false
-  })
+      container.innerHTML = ''
 
-  const mountDownloads = async () => {
-    root = createRoot(container)
-    await act(async () => {
-      root.render(<Downloads />)
+      await mountDownloads({ cloudtak_url: null, tak_app_url: TAK_APP_URL })
+      expect(getTile('TAK.NZ app')).toBeTruthy()
+      expect(getTile('CloudTAK')).toBeUndefined()
     })
-    await flushEffects()
-  }
 
-  it('sets rel="noopener" on every external anchor, across all three sections and the CloudTAK_Row, when the CloudTAK_Row is present (Criterion 7.1)', async () => {
-    configAPI.getPublic.mockResolvedValueOnce({
-      data: { cloudtak_url: 'https://cloudtak.example.com' },
+    it.each([
+      ['both URLs resolve null', { cloudtak_url: null, tak_app_url: null }],
+    ])('renders no recommended tile and no "no enrollment" sentence when %s', async (_label, data) => {
+      await mountDownloads(data)
+
+      expect(getTile('TAK.NZ app')).toBeUndefined()
+      expect(getTile('CloudTAK')).toBeUndefined()
+      expect(container.textContent).not.toContain('No enrollment is needed')
+      // The advanced clients are still offered.
+      expect(getOsSection(container, 'Android')).toBeTruthy()
     })
-    await mountDownloads()
 
-    const anchors = Array.from(container.querySelectorAll('a'))
-    expect(anchors.length).toBeGreaterThan(0)
-    for (const anchor of anchors) {
-      expect(anchor.getAttribute('rel')).toBe('noopener')
-    }
+    it('renders no recommended tile when configAPI.getPublic rejects (fail-closed on network failure)', async () => {
+      configAPI.getPublic.mockRejectedValueOnce(new Error('network down'))
+      root = createRoot(container)
+      await act(async () => {
+        root.render(
+          <MemoryRouter>
+            <Downloads />
+          </MemoryRouter>
+        )
+      })
+      await flushEffects()
+
+      expect(getTile('TAK.NZ app')).toBeUndefined()
+      expect(getTile('CloudTAK')).toBeUndefined()
+      expect(getOsSection(container, 'iOS')).toBeTruthy()
+    })
   })
 
-  it('sets rel="noopener" on every external anchor when the CloudTAK_Row is absent (Criterion 7.1)', async () => {
-    configAPI.getPublic.mockResolvedValueOnce({ data: { cloudtak_url: null } })
-    await mountDownloads()
-
-    const anchors = Array.from(container.querySelectorAll('a'))
-    expect(anchors.length).toBeGreaterThan(0)
-    for (const anchor of anchors) {
-      expect(anchor.getAttribute('rel')).toBe('noopener')
-    }
-  })
-
-  it.each([
-    ['with the CloudTAK_Row present', { cloudtak_url: 'https://cloudtak.example.com' }],
-    ['with the CloudTAK_Row absent', { cloudtak_url: null }],
-  ])(
-    'renders the footnote legend exactly once, at the page level, %s (Criterion 7.2)',
-    async (_label, data) => {
-      configAPI.getPublic.mockResolvedValueOnce({ data })
+  describe('advanced clients (enrollment required)', () => {
+    it('renders exactly three OS sections: Android, iOS, Windows & Linux', async () => {
       await mountDownloads()
 
-      // Two per-badge sr-only "Recommended option" spans (Android + iOS),
-      // plus the footnote's own always-visible occurrence -- exactly
-      // three total, regardless of the CloudTAK_Row's presence, and the
-      // footnote itself renders exactly once (not duplicated per
-      // OS_Section).
-      const allOccurrences = Array.from(container.querySelectorAll('*')).filter(
-        (el) => el.textContent.trim() === 'Recommended option' && el.children.length === 0
-      )
-      expect(allOccurrences).toHaveLength(3)
+      const grid = container.querySelector('div.grid.md\\:divide-x')
+      expect(grid).not.toBeNull()
+      const labels = Array.from(grid.children).map((section) => section.querySelector('h3')?.textContent.trim())
+      expect(labels).toEqual(['Android', 'iOS', 'Windows & Linux'])
+    })
 
-      const footnoteGlyphs = container.querySelectorAll('p > svg[aria-hidden="true"]')
-      expect(footnoteGlyphs).toHaveLength(1)
+    it.each([
+      ['Android', ['https://tak.gov/products/atak-civ'], ['ATAK']],
+      ['iOS', ['https://apps.apple.com/in/app/tak-aware/id6738631659'], ['TAK Aware']],
+      ['Windows & Linux', ['https://tak.gov/products/takx-civ'], ['TAKX']],
+    ])('the %s section offers exactly its one route', async (osLabel, hrefs, labels) => {
+      await mountDownloads()
+
+      const section = getOsSection(container, osLabel)
+      expect(section).toBeTruthy()
+      const cells = getRouteCells(section)
+      expect(cells.map(cellHref)).toEqual(hrefs)
+      expect(cells.map((c) => c.querySelector('span.text-sm.font-medium')?.textContent.trim())).toEqual(labels)
+    })
+
+    it('offers no Google Play, iTAK or WinTAK route and never names iTAK or WinTAK', async () => {
+      await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: TAK_APP_URL })
+
+      const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
+      // Anti-vacuity: the page rendered its real links.
+      expect(hrefs).toContain('https://tak.gov/products/atak-civ')
+      expect(hrefs.some((h) => h.includes('play.google.com'))).toBe(false)
+      expect(hrefs.some((h) => h.includes('/itak/'))).toBe(false)
+      expect(hrefs.some((h) => h.includes('wintak'))).toBe(false)
+      expect(container.textContent).not.toMatch(/iTAK|WinTAK|Google Play/)
+    })
+
+    it('ATAK and TAKX anchors carry distinct aria-labels, since both reuse the TAK.gov badge', async () => {
+      await mountDownloads()
+
+      const anchorFor = (href) =>
+        Array.from(container.querySelectorAll('a')).find((a) => a.getAttribute('href') === href)
+      const atak = anchorFor('https://tak.gov/products/atak-civ')
+      const takx = anchorFor('https://tak.gov/products/takx-civ')
+      expect(atak).toBeTruthy()
+      expect(takx).toBeTruthy()
+      expect(atak.getAttribute('aria-label')).toBe('Get it from TAK.gov — ATAK')
+      expect(takx.getAttribute('aria-label')).toBe('Get it from TAK.gov — TAKX')
+    })
+
+    it('says each advanced client must be enrolled', async () => {
+      await mountDownloads()
+
+      expect(container.textContent).toContain('Advanced clients')
+      expect(container.textContent).toContain('must be enrolled with a certificate')
+    })
+
+    it('links to the Enrollment page only while device management is on', async () => {
+      await mountDownloads()
+      expect(container.querySelector('a[href="/enrollment"]')).toBeNull()
+
+      await act(async () => {
+        root.unmount()
+      })
+      root = null
+      container.innerHTML = ''
+
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true })
+      await mountDownloads()
+      await flushEffects()
+      const link = container.querySelector('a[href="/enrollment"]')
+      expect(link).not.toBeNull()
+      expect(link.textContent.trim()).toBe('Enrollment page')
+    })
+
+    it('carries no Recommended star marker or footnote legend in the advanced tier', async () => {
+      await mountDownloads()
+
+      expect(container.querySelector('.recommended-marker')).toBeNull()
+      expect(container.textContent).not.toContain('Recommended option')
+    })
+  })
+
+  describe('cross-cutting behaviour', () => {
+    it('sets rel="noopener" on every external anchor', async () => {
+      await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: TAK_APP_URL })
+
+      const anchors = Array.from(container.querySelectorAll('a'))
+      // Two tile buttons plus ATAK, TAK Aware and TAKX.
+      expect(anchors).toHaveLength(5)
+      for (const anchor of anchors) {
+        expect(anchor.getAttribute('rel')).toBe('noopener')
+      }
+    })
+
+    it('renders every badge SVG at the same visible size and includes the TAK.gov badge geometry', async () => {
+      await mountDownloads()
+
+      const badgeSvgs = Array.from(container.querySelectorAll('a svg'))
+      expect(badgeSvgs).toHaveLength(3)
+      // "Same visible size" is enforced through one shared className (jsdom
+      // performs no real layout).
+      const classLists = badgeSvgs.map((svg) => svg.getAttribute('class'))
+      expect(new Set(classLists).size).toBe(1)
+      expect(classLists[0]).toBeTruthy()
+      expect(container.innerHTML).toContain('0 0 135 40')
+    })
+
+    it('renders no "via <store>" sublabel text anywhere on the page', async () => {
+      await mountDownloads()
+
+      expect(container.textContent).not.toContain('via TAK.gov')
+      expect(container.textContent).not.toContain('via Apple App Store')
+      expect(container.textContent).not.toContain('ATAK Civ')
+    })
+
+    it('carries no `title` attribute anywhere on the page', async () => {
+      await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: TAK_APP_URL })
+
+      expect(Array.from(container.querySelectorAll('*')).some((el) => el.hasAttribute('title'))).toBe(false)
+    })
+  })
+
+  describe('recommended tile contrast, computed from the rendered classes', () => {
+    // Reads each text element's light (`text-*`) and dark (`dark:text-*`) token
+    // and the tile's own background tokens off the rendered DOM, so a changed
+    // class is measured rather than a remembered number being asserted.
+    const tokenOf = (el, prefix, dark) => {
+      const wanted = (dark ? 'dark:' : '') + prefix
+      const names = el.className.split(/\s+/).filter((c) => (dark ? c.startsWith('dark:') : !c.startsWith('dark:')))
+      // `text-base`/`text-sm` are sizes, not colours: resolveColorToken returns
+      // null for them and a colour-shaped class it cannot resolve throws.
+      for (const name of names.filter((c) => c.startsWith(wanted + '-'))) {
+        const hex = resolveColorToken(name)
+        if (hex) return hex
+      }
+      return null
     }
-  )
 
-  it('renders every one of the five badge SVGs at the same visible size (Criterion 7.3)', async () => {
-    configAPI.getPublic.mockResolvedValueOnce({ data: { cloudtak_url: null } })
-    await mountDownloads()
-
-    const badgeSvgs = Array.from(container.querySelectorAll('a svg'))
-    expect(badgeSvgs).toHaveLength(5)
-
-    // "Same visible size" is enforced through a shared className rather
-    // than a computed layout measurement (jsdom performs no real layout),
-    // so the guard is that every badge SVG carries the identical sizing
-    // class list -- which is what makes the Google Play badge's larger
-    // intrinsic viewBox (180 x 53.333, against 135 x 40 for the others)
-    // render no bigger than its neighbours.
-    const classLists = badgeSvgs.map((svg) => svg.getAttribute('class'))
-    expect(new Set(classLists).size).toBe(1)
-    expect(classLists[0]).toBeTruthy()
-  })
-
-  it('renders no "via <store>" sublabel text anywhere on the page', async () => {
-    configAPI.getPublic.mockResolvedValueOnce({ data: { cloudtak_url: null } })
-    await mountDownloads()
-
-    expect(container.textContent).not.toContain('via TAK.gov')
-    expect(container.textContent).not.toContain('via Apple App Store')
-    expect(container.textContent).not.toContain('via Google Play')
-  })
-
-  it('labels the Google Play route "ATAK", never "ATAK Civ", within the Android_Section', async () => {
-    configAPI.getPublic.mockResolvedValueOnce({ data: { cloudtak_url: null } })
-    await mountDownloads()
-
-    expect(container.textContent).not.toContain('ATAK Civ')
-
-    const section = getOsSection(container, 'Android')
-    const cells = getRouteCells(section)
-    const googlePlayCell = cells.find(
-      (c) =>
-        cellHref(c) === 'https://play.google.com/store/apps/details?id=com.atakmap.app.civ'
-    )
-    expect(googlePlayCell).toBeTruthy()
-    expect(
-      googlePlayCell.querySelector('span.text-sm.font-medium')?.textContent.trim()
-    ).toBe('ATAK')
-  })
-
-  it("discloses each Recommended_Option_Marker's tooltip on pointer hover and on keyboard focus", async () => {
-    configAPI.getPublic.mockResolvedValueOnce({ data: { cloudtak_url: null } })
-    await mountDownloads()
-
-    const markerHosts = Array.from(container.querySelectorAll('span.recommended-marker'))
-    expect(markerHosts).toHaveLength(2)
-
-    for (const host of markerHosts) {
-      expect(host.getAttribute('tabindex')).toBe('0')
-
-      const tooltip = host.querySelector('span[aria-hidden="true"]')
-      expect(tooltip).not.toBeNull()
-      expect(tooltip.textContent.trim()).toBe('Recommended option')
-      expect(tooltip.className).toContain('opacity-0')
-      expect(tooltip.className).toContain('group-hover:opacity-100')
-      expect(tooltip.className).toContain('group-focus-within:opacity-100')
+    const nearestToken = (el, prefix, dark) => {
+      for (let node = el; node; node = node.parentElement) {
+        const hex = tokenOf(node, prefix, dark)
+        if (hex) return hex
+      }
+      return null
     }
+
+    it('keeps every text element in the tile at >= 4.5:1 in light and dark', async () => {
+      await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: TAK_APP_URL })
+      const tile = getTile('TAK.NZ app')
+      expect(tile).toBeTruthy()
+
+      const lightBg = tokenOf(tile, 'bg', false)
+      const darkBg = tokenOf(tile, 'bg', true)
+      expect(lightBg).toBeTruthy()
+      expect(darkBg).toBeTruthy()
+
+      const textElements = [
+        tile.querySelector('h3'),
+        Array.from(tile.querySelectorAll('span')).find((s) => s.textContent.trim() === 'Recommended'),
+        tile.querySelector('ul'),
+        tile.querySelector('p'),
+        Array.from(tile.querySelectorAll('span')).find((s) => s.textContent.trim() === 'app.tak.nz'),
+      ]
+      // Anti-vacuity: every text element was found.
+      textElements.forEach((el) => expect(el).toBeTruthy())
+
+      for (const el of textElements) {
+        const lightFg = nearestToken(el, 'text', false)
+        const darkFg = nearestToken(el, 'text', true)
+        expect(lightFg, `no light text token on <${el.tagName.toLowerCase()}> "${el.textContent.trim().slice(0, 30)}"`).toBeTruthy()
+        expect(darkFg, `no dark text token on <${el.tagName.toLowerCase()}> "${el.textContent.trim().slice(0, 30)}"`).toBeTruthy()
+        const light = contrastRatio(lightFg, lightBg)
+        const dark = contrastRatio(darkFg, darkBg)
+        expect(light, `light ${lightFg} on ${lightBg} = ${light.toFixed(2)}`).toBeGreaterThanOrEqual(4.5)
+        expect(dark, `dark ${darkFg} on ${darkBg} = ${dark.toFixed(2)}`).toBeGreaterThanOrEqual(4.5)
+      }
+    })
+  })
+
+  describe('offline maps compatibility', () => {
+    const MAPS = [
+      { id: 'topo-north', group: 'north-island', category: 'topographic', label: 'Auckland', sizeBytes: 1000000, lastModified: null, available: true },
+      { id: 'vector-nz', group: 'vector', category: 'vector', label: 'NZ Vector', sizeBytes: 1000000, lastModified: null, available: true },
+    ]
+
+    it('lists TAKX for topographic maps, keeps vector maps ATAK-only, and gives TAKX install steps', async () => {
+      offlineMapsAPI.list.mockResolvedValueOnce({ data: { maps: MAPS } })
+      await mountDownloads()
+
+      const text = container.textContent
+      expect(text).toContain('Topographic · ATAK + TAK Aware + TAKX')
+      expect(text).toContain('Basemap · ATAK only')
+      expect(text).toContain('TAKX (Windows, Linux):')
+      expect(text).toContain('Load Imagery Files')
+    })
   })
 })

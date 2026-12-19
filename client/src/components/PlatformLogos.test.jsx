@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { siAndroid, siApple } from 'simple-icons'
-import { faWindows } from '@fortawesome/free-brands-svg-icons'
+import { faWindows, faLinux } from '@fortawesome/free-brands-svg-icons'
 
-import { AndroidPlatformLogo, ApplePlatformLogo, WindowsPlatformLogo, CloudTakPlatformLogo } from './PlatformLogos.jsx'
+import { AndroidPlatformLogo, ApplePlatformLogo, WindowsPlatformLogo, LinuxPlatformLogo, CloudTakPlatformLogo } from './PlatformLogos.jsx'
 
 // Validates: Requirements 6.1, 6.2
 //
@@ -267,5 +267,40 @@ describe('CloudTakPlatformLogo (mounted)', () => {
     svg.querySelectorAll('path').forEach((path) => {
       expect(path.getAttribute('fill')).not.toBe('currentColor')
     })
+  })
+})
+
+// LinuxPlatformLogo uses the same Font Awesome wrapper as WindowsPlatformLogo
+// (shown beside it for TAKX), so the check is the same fidelity contract.
+describe('LinuxPlatformLogo (mounted)', () => {
+  let container
+  let root
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    container = document.createElement('div')
+    document.body.appendChild(container)
+  })
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root.unmount()
+      })
+      root = null
+    }
+    container.remove()
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  })
+  it("renders Font Awesome's own viewBox and path data, decorative by default, with className passthrough", async () => {
+    const [width, height, , , pathData] = faLinux.icon
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<LinuxPlatformLogo className="h-5 w-5" />)
+    })
+    const svg = container.querySelector('svg')
+    expect(svg.getAttribute('viewBox')).toBe(`0 0 ${width} ${height}`)
+    expect(svg.getAttribute('class')).toBe('h-5 w-5')
+    expect(svg.getAttribute('aria-hidden')).toBe('true')
+    expect(svg.getAttribute('fill')).toBe('currentColor')
+    expect(svg.querySelector('path').getAttribute('d')).toBe(pathData)
   })
 })

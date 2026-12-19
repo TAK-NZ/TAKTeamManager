@@ -1,5 +1,5 @@
 import { siAndroid, siApple } from 'simple-icons'
-import { faWindows } from '@fortawesome/free-brands-svg-icons'
+import { faWindows, faLinux } from '@fortawesome/free-brands-svg-icons'
 
 /**
  * Platform_Logos (downloads-page-os-sections Requirement 6.1/6.2): shared
@@ -106,6 +106,13 @@ function fontAwesomeIcon(iconDefinition) {
 }
 
 export const WindowsPlatformLogo = fontAwesomeIcon(faWindows)
+
+/**
+ * Linux (Tux) glyph, from the same Font Awesome free-brands package as the
+ * Windows glyph above, so it follows the same `currentColor` contract. Used
+ * beside the Windows glyph for TAKX, which runs on both.
+ */
+export const LinuxPlatformLogo = fontAwesomeIcon(faLinux)
 
 /**
  * CloudTAK's mark is not a single-color brand glyph like the three above --

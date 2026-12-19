@@ -273,6 +273,31 @@ describe('SiteConfig.getPublicConfig', () => {
     });
   });
 
+  // `tak_app_url`: the TAK.NZ app landing page. Unlike cloudtak_url, UNSET
+  // means the public default, so no deployment has to set anything to show
+  // the tile; an empty or invalid value hides it.
+  describe('tak_app_url', () => {
+    test('defaults to the public TAK.NZ app landing page when TAK_APP_URL is unset', async () => {
+      delete process.env.TAK_APP_URL;
+      const config = await SiteConfig.getPublicConfig();
+      expect(config.tak_app_url).toBe('https://app.tak.nz/');
+    });
+    test('equals TAK_APP_URL when set to a valid absolute URL', async () => {
+      process.env.TAK_APP_URL = 'https://app.test.tak.nz/';
+      const config = await SiteConfig.getPublicConfig();
+      expect(config.tak_app_url).toBe('https://app.test.tak.nz/');
+    });
+    test.each([
+      ['empty', ''],
+      ['whitespace only', '   '],
+      ['not a URL', 'app.tak.nz'],
+      ['a non-http scheme', 'ftp://app.tak.nz/']
+    ])('is null (tile hidden) when TAK_APP_URL is %s', async (_label, value) => {
+      process.env.TAK_APP_URL = value;
+      const config = await SiteConfig.getPublicConfig();
+      expect(config.tak_app_url).toBeNull();
+    });
+  });
   // Requirements 1.4, 9.5 (device-management task 1.3): DEVICE_MGMT_ENABLED
   // is a server-side-only flag and must NEVER be surfaced through the
   // Public_Config_Endpoint -- in any case, including when the environment
