@@ -16,6 +16,9 @@ const logger = require('../config/logger').createLogger('SiteConfig');
  */
 const DEFAULT_EXPIRY_WARNING_DAYS = 30;
 
+// The TAK.NZ app landing page; the value of `tak_app_url` when TAK_APP_URL is unset.
+const DEFAULT_TAK_APP_URL = 'https://app.tak.nz/';
+
 class SiteConfig {
   static async getAll() {
     const result = await pool.query('SELECT * FROM site_config ORDER BY config_key');
@@ -111,6 +114,17 @@ class SiteConfig {
     // reads isCloudTakEnabled() or process.env.CLOUDTAK_ENABLED
     // (downloads-page-os-sections Requirement 5.4).
     config.cloudtak_url = resolveCloudTakUrl(process.env.CLOUDTAK_URL);
+    // TAK_APP_URL — the TAK.NZ app landing page, shown on the Downloads page
+    // as a recommended client (no enrollment needed). Unlike CLOUDTAK_URL,
+    // UNSET means "use the public default": the landing page is the same in
+    // every TAK-NZ environment, so no deployment has to set anything to get
+    // the tile. Set it to an empty or invalid value to hide the tile. Reuses
+    // the CloudTAK resolver because the rule (absolute http(s) URL or null)
+    // is identical. Presentation only: it affects what is drawn, never
+    // access, so it is safe on this public endpoint.
+    config.tak_app_url = process.env.TAK_APP_URL === undefined
+      ? DEFAULT_TAK_APP_URL
+      : resolveCloudTakUrl(process.env.TAK_APP_URL);
 
     // Expose the 8 predefined TAK_Role display values (Requirement 13.4,
     // 13.5), so the Client's Member_List inline edit form (task 33.2,

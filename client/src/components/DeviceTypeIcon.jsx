@@ -48,12 +48,17 @@ export const CLIENT_TYPES = Object.freeze({
  * guessed platform, matching Requirement 15.5's treatment of Unknown as a
  * first-class outcome.
  *
+ * `ios` is labelled by platform alone: iTAK is no longer offered, and the
+ * classifier cannot tell iTAK from TAK Aware on the same UUID rule. `windows`
+ * keeps the WinTAK name because that is what the Windows-SID rule actually
+ * recognises, and existing WinTAK certificates are still listed.
+ *
  * @type {Readonly<Record<string, string>>}
  */
 export const DEVICE_TYPE_LABELS = Object.freeze({
   [CLIENT_TYPES.CLOUDTAK]: 'CloudTAK',
   [CLIENT_TYPES.ANDROID]: 'Android / ATAK',
-  [CLIENT_TYPES.IOS]: 'iOS / iTAK',
+  [CLIENT_TYPES.IOS]: 'iOS',
   [CLIENT_TYPES.WINDOWS]: 'Windows / WinTAK',
   [CLIENT_TYPES.UNKNOWN]: 'Unknown client type',
 })

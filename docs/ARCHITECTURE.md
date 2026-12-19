@@ -214,7 +214,7 @@ Pages under `client/src/pages/`:
 | `Admin.jsx` | Site settings/config (Global_Manager-only): Site Content, Email Templates, Bulk Import, Excluded Domains, Export/Import tabs. The Export/Import tab moves only runtime-admin-edited settings (`site_config` branding + request-access content, and all `email_templates`); it does NOT carry `system_config`/TAK Server configuration, which the CDK deployment owns via env — see `server/config/exportableSettingsKeys.js`. |
 | `AuditLogs.jsx` | Audit log viewer/export (Global_Manager-only) |
 | `EnrollmentView.jsx` | Device enrollment QR/manual flow, reused embedded in dialogs elsewhere |
-| `Downloads.jsx` | Client app download links, plus a CloudTAK link when `CLOUDTAK_URL` is configured |
+| `Downloads.jsx` | Recommended clients (TAK.NZ app via `TAK_APP_URL`, CloudTAK via `CLOUDTAK_URL`; no enrollment needed), then advanced-client download links (ATAK, TAK Aware, TAKX) and offline maps |
 | `Login.jsx` | Kicks off the Authentik SSO redirect |
 
 `App.jsx` gates the whole router on a session check (`GET /api/auth/me`) before rendering, with a public-only early exit for `/request-access`.

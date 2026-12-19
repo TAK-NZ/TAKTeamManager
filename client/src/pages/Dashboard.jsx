@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { UsersIcon, UserGroupIcon, RadioIcon, ClipboardDocumentListIcon, ArrowUpRightIcon, ArrowDownLeftIcon, ArrowsRightLeftIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon, InformationCircleIcon, FolderIcon, FolderOpenIcon, ChevronRightIcon as ChevronRightSmall, ChevronDownIcon, ChevronUpIcon, SignalIcon, IdentificationIcon, DevicePhoneMobileIcon } from '@heroicons/react/24/outline'
+import { UsersIcon, UserGroupIcon, RadioIcon, ClipboardDocumentListIcon, ArrowUpRightIcon, ArrowDownLeftIcon, ArrowsRightLeftIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon, InformationCircleIcon, FolderIcon, FolderOpenIcon, ChevronRightIcon as ChevronRightSmall, ChevronDownIcon, ChevronUpIcon, SignalIcon, IdentificationIcon, DevicePhoneMobileIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline'
 // Bugfix (top-level folder icons): the five recognized top-level channel
 // folders get a symbol naming what they actually are, rather than the
 // generic FolderIcon/FolderOpenIcon every other folder still uses.
@@ -16,6 +16,7 @@ import { teamsAPI, requestsAPI, configAPI, usersAPI, channelsAPI, deviceManageme
 import { buildFolderTree } from '../utils/channelTree'
 import { getTakColorHex } from '../utils/takColors'
 import { getCountry } from '../utils/isoCountry'
+import { AndroidPlatformLogo, ApplePlatformLogo, CloudTakPlatformLogo } from '../components/PlatformLogos'
 import RevokeDeviceDialog from '../components/RevokeDeviceDialog'
 import DeviceListRow, { DeviceListHeader, DeviceListCard } from '../components/DeviceListRow'
 import { EXPIRY_STATES, classifyExpiry, getExpiryWarningDays } from '../utils/expiryWarning'
@@ -112,6 +113,10 @@ export default function Dashboard({ user }) {
   const channelsPerPage = 10
   const [expandedFolders, setExpandedFolders] = useState(new Set())
   const [folderSeparator, setFolderSeparator] = useState(' - ')
+  // The two no-enrollment clients' URLs (public config), for the "Get connected"
+  // card. Both start null, so a failed config fetch shows no card.
+  const [takAppUrl, setTakAppUrl] = useState(null)
+  const [cloudTakUrl, setCloudTakUrl] = useState(null)
 
   // --- My Devices (device-management spec, Requirement 5) ---
   //
@@ -208,6 +213,8 @@ export default function Dashboard({ user }) {
         setColorMappings(colorResponse.data.colorMappings)
         setRoleDescriptions(colorResponse.data.roleDescriptions)
         setFolderSeparator(publicResponse.data.channel_folder_separator || ' - ')
+        setTakAppUrl(publicResponse.data.tak_app_url ?? null)
+        setCloudTakUrl(publicResponse.data.cloudtak_url ?? null)
         // NOTE: the Expiry_Warning_Days threshold (Requirement 21.7) is NOT
         // installed here. It is installed once in `App.jsx`, beside the
         // sibling `display_timezone`, so that it is in force before the
@@ -689,6 +696,42 @@ export default function Dashboard({ user }) {
         </p>
       </div>
 
+      {/* Get connected: how a new user gets onto the network. The TAK.NZ app
+          and CloudTAK sign in with the user's TAK.NZ account and need no
+          enrollment. Shown only once the device probe has settled and the
+          user has no device listed (a user who is already connected does not
+          need it), or when device management is off and the list can never
+          say. Hidden when neither URL is configured. */}
+      {(takAppUrl || cloudTakUrl) && !devicesLoading && (!devicesEnabled || devices.length === 0) && (
+        <div className="card">
+          <h2 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-1 flex items-center">
+            <ArrowDownTrayIcon className="h-5 w-5 mr-2 text-gray-900 dark:text-gray-100" />
+            Get connected
+          </h2>
+          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+            Sign in to the TAK.NZ app or CloudTAK with your TAK.NZ account. No enrollment needed.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            {takAppUrl && (
+              <a href={takAppUrl} target="_blank" rel="noopener" className="btn-primary text-sm inline-flex items-center gap-2">
+                <ApplePlatformLogo className="h-4 w-4" aria-hidden="true" />
+                <AndroidPlatformLogo className="h-4 w-4 -ml-1" aria-hidden="true" />
+                Get the TAK.NZ app
+              </a>
+            )}
+            {cloudTakUrl && (
+              <a href={cloudTakUrl} target="_blank" rel="noopener" className="btn-primary text-sm inline-flex items-center gap-2">
+                <CloudTakPlatformLogo className="h-4 w-4" aria-hidden="true" />
+                Open CloudTAK
+              </a>
+            )}
+            <Link to="/downloads" className="text-sm text-primary-600 dark:text-primary-500 underline">
+              Advanced clients (ATAK, TAK Aware, TAKX)
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* TAK Profile */}
       {(freshUser.takRole || freshUser.takColor || freshUser.takCallsign) && (
         <div className="card">
@@ -874,7 +917,7 @@ export default function Dashboard({ user }) {
           reachability probe succeeded, i.e. the feature is enabled server-side. */}
       {devicesEnabled && (
         <div className="card">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-medium text-gray-900 dark:text-gray-100 flex items-center">
               <DevicePhoneMobileIcon className="h-5 w-5 mr-2 text-gray-900 dark:text-gray-100" />
               My Devices
@@ -883,8 +926,10 @@ export default function Dashboard({ user }) {
               <span className="text-sm text-gray-500 dark:text-gray-400">
                 {devices.length} device{devices.length !== 1 ? 's' : ''}
               </span>
-              <Link to="/enrollment" className="btn-primary text-sm">
-                Add Device
+              {/* Only the advanced clients (ATAK, TAK Aware, TAKX) are enrolled;
+                  the TAK.NZ app and CloudTAK sign in with the account. */}
+              <Link to="/enrollment" className="btn-secondary text-sm">
+                Enroll Advanced Client
               </Link>
             </div>
           </div>
@@ -904,7 +949,7 @@ export default function Dashboard({ user }) {
               (Requirement 6.2): a self-service enrollment mint is not
               scoped to one existing certificate row, so a per-row button
               would misrepresent what clicking it actually does. The
-              call-to-action is the SAME /enrollment link "Add Device"
+              call-to-action is the SAME /enrollment link "Enroll Advanced Client"
               already points at -- reusing MultipleCertificateWarning.jsx's
               amber-informational-banner treatment (text-carried state,
               InformationCircleIcon, non-alert). */}
@@ -930,9 +975,10 @@ export default function Dashboard({ user }) {
               <p className="text-gray-500 dark:text-gray-400 mt-2">Loading devices...</p>
             </div>
           ) : devices.length === 0 ? (
-            <p className="text-gray-500 dark:text-gray-400 text-center py-8">
-              No devices are enrolled under your name.
-            </p>
+            <div className="text-center py-8 text-gray-500 dark:text-gray-400 space-y-1">
+              <p>No devices connected yet.</p>
+              <p className="text-sm">Sign in with the TAK.NZ app or CloudTAK, or enroll an advanced client.</p>
+            </div>
           ) : (
             <>
               {/* Below `sm`: one stacked card per Device instead of a table
