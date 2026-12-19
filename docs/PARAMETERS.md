@@ -95,7 +95,7 @@ Each environment is a block under `context` in [`cdk/cdk.json`](../cdk/cdk.json)
 | `ecs.cpuArchitecture` | CPU architecture of the Fargate tasks (web and sync worker) and of the image they run: `ARM64` (Graviton, the default) or `X86_64` (rollback). The image build workflows read the same key, so the image and the tasks always match. Override with `--context cpuArchitecture=X86_64`; see [Docker Image Strategy](DOCKER_IMAGE_STRATEGY.md#cpu-architecture) |
 | `app.deviceManagementEnabled` | Wires the TAK Server (tak-infra) imports; defaults `true` |
 | `app.offlineMapsEnabled` | Wires the base-infra map-downloads bucket; defaults `true` |
-| `app.cloudtakSessionsEnabled` | Imports CloudTAK's session manager token (`TAK-<stack>-CloudTAK-SessionManagerTokenSecretArn`) and injects it as `CLOUDTAK_SESSIONS_TOKEN` with `CLOUDTAK_SESSIONS_ENABLED=true`; unset means off. Deploy CloudTAK with `cloudtak.sessionManagerEnabled` first, or this stack fails on the missing export. Also set `CLOUDTAK_URL` in the S3 config file. `--context cloudtakSessionsEnabled=true` overrides |
+| `app.cloudtakSessionsEnabled` | Imports CloudTAK's session manager token (`TAK-<stack>-CloudTAK-SessionManagerTokenSecretArn`) and injects it as `CLOUDTAK_SESSIONS_TOKEN` with `CLOUDTAK_SESSIONS_ENABLED=true`; on in `cdk.json` for both profiles. Deploy CloudTAK with `cloudtak.sessionManagerEnabled` (its default) first, or this stack fails on the missing export. Also set `CLOUDTAK_URL` in the S3 config file. Set it `false` (or `--context cloudtakSessionsEnabled=false`) for a stack with no CloudTAK |
 | `general.removalPolicy` | `DESTROY` (dev) or `RETAIN` (prod) for stateful resources |
 | `general.enableContainerInsights` | ECS Container Insights |
 

@@ -7,8 +7,8 @@ import { synthTemplate } from '../__helpers__/synth';
  * CloudTAK login sessions wiring (app.cloudtakSessionsEnabled / --context cloudtakSessionsEnabled).
  *
  * CloudTAK's session manager token is imported from the CloudTAK stack's export and reaches the APP task only, as
- * CLOUDTAK_SESSIONS_TOKEN (an ECS secret, never a literal) together with CLOUDTAK_SESSIONS_ENABLED=true. Unset means
- * off, so a deploy before CloudTAK has the export never fails on a missing import.
+ * CLOUDTAK_SESSIONS_TOKEN (an ECS secret, never a literal) together with CLOUDTAK_SESSIONS_ENABLED=true. On in both
+ * cdk.json profiles; `--context cloudtakSessionsEnabled=false` leaves the import out for a stack whose CloudTAK has no export.
  */
 const CONTEXT = { usePreBuiltImages: 'true', imageTag: 'v1.2.3' };
 
@@ -36,10 +36,10 @@ function secretNames(c: Container): string[] {
 }
 
 describe('cdk.json', () => {
-  it('leaves cloudtakSessionsEnabled off in both profiles until CloudTAK has the export', () => {
+  it('turns cloudtakSessionsEnabled on in both profiles', () => {
     const cdkJson = JSON.parse(fs.readFileSync(path.join(__dirname, '../../cdk.json'), 'utf8'));
     for (const env of ['dev-test', 'prod']) {
-      expect(cdkJson.context[env].app.cloudtakSessionsEnabled ?? false).toBe(false);
+      expect(cdkJson.context[env].app.cloudtakSessionsEnabled).toBe(true);
     }
   });
 });
@@ -47,8 +47,8 @@ describe('cdk.json', () => {
 describe('cloudtakSessionsEnabled', () => {
   for (const envType of ['dev-test', 'prod'] as const) {
     describe(envType, () => {
-      it('off (the default): no import, no flag, no token', () => {
-        const { template } = synthTemplate(envType, CONTEXT);
+      it('off (--context cloudtakSessionsEnabled=false): no import, no flag, no token', () => {
+        const { template } = synthTemplate(envType, { ...CONTEXT, cloudtakSessionsEnabled: 'false' });
         const all = containers(template);
         expect(all.length).toBeGreaterThan(0);
         for (const { container } of all) {
@@ -58,8 +58,8 @@ describe('cloudtakSessionsEnabled', () => {
         expect(JSON.stringify(template.toJSON())).not.toContain('SessionManagerTokenSecretArn');
       });
 
-      it('on: imports the CloudTAK export and gives the token to the app task only', () => {
-        const { template } = synthTemplate(envType, { ...CONTEXT, cloudtakSessionsEnabled: 'true' });
+      it('on (the default): imports the CloudTAK export and gives the token to the app task only', () => {
+        const { template } = synthTemplate(envType, CONTEXT);
         const withToken = containers(template).filter(({ container }) => secretNames(container).includes('CLOUDTAK_SESSIONS_TOKEN'));
         // Anti-vacuity: exactly one container carries it
         expect(withToken).toHaveLength(1);
