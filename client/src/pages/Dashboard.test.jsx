@@ -50,12 +50,16 @@ vi.mock('../services/api', () => ({
   // of a missing export from a mocked ES module is a load-time failure, so it
   // is present.
   teamsAPI: {},
+  authAPI: { logout: vi.fn() },
   // The CloudTAK login sessions folder under a CloudTAK row. Plain functions rather than vi.fn(),
   // so vi.clearAllMocks() cannot wipe the default: the feature is OFF (the 404 the server answers
   // when CLOUDTAK_SESSIONS_ENABLED is not 'true'), so no folder is drawn unless a test turns it on.
   cloudTakSessionsAPI: {
     list: () => Promise.reject({ response: { status: 404 } }),
-    end: () => Promise.reject({ response: { status: 404 } })
+    end: () => Promise.reject({ response: { status: 404 } }),
+    // The administrator's counterparts (the user-details modal): off by default for the same reason
+    listForUser: () => Promise.reject({ response: { status: 404 } }),
+    endForUser: () => Promise.reject({ response: { status: 404 } })
   },
   // Dashboard.jsx's pending-tasks stat additionally calls
   // adminAPI.getOrgInterest for a Global_Manager user (bugfix:
@@ -75,6 +79,8 @@ vi.mock('../services/api', () => ({
     probeEnabled: vi.fn(),
     revokeMyDevice: vi.fn(),
     revokeUserDevice: vi.fn(),
+    // "I lost my phone": opened from the My Devices toolbar
+    lostMyDevice: vi.fn(),
     // The pending-tasks banner now folds in the viewer's own callsign-mismatch
     // count (callsign-mismatch detection), so the banner fetch calls this for
     // every user. Default to no mismatches.
@@ -94,7 +100,7 @@ vi.mock('react-hot-toast', () => ({
 // `React` import of their own) need one in scope.
 globalThis.React = React
 
-const USER = { id: 7, first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com' }
+const USER = { id: 7, username: 'ada', first_name: 'Ada', last_name: 'Lovelace', email: 'ada@example.com' }
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -875,6 +881,64 @@ describe('Dashboard "My Devices" card', () => {
     deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [cloudTak, IMMINENT_DEVICE] })
     await mount()
     expect(renewBannerText()).not.toBeNull()
+  })
+  describe('I lost my phone', () => {
+    const lostPhoneButton = () => Array.from(devicesCard().querySelectorAll('button')).find((b) => b.textContent.trim() === 'I lost my phone')
+    it('is in the My Devices toolbar, beside Enroll Advanced Client', async () => {
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [SEEN_DEVICE] })
+      await mount()
+      const button = lostPhoneButton()
+      expect(button).toBeDefined()
+      const enroll = Array.from(devicesCard().querySelectorAll('a')).find((a) => a.textContent.trim() === 'Enroll Advanced Client')
+      expect(button.parentElement).toBe(enroll.parentElement)
+    })
+    it('has its own icon (a phone with a question mark), not the My Devices heading\'s phone', async () => {
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [SEEN_DEVICE] })
+      await mount()
+      const buttonIcon = lostPhoneButton().querySelector('svg')
+      const headingIcon = devicesCard().querySelector('h2 svg')
+      expect(buttonIcon.getAttribute('data-icon')).toBe('phone-question')
+      expect(buttonIcon.getAttribute('aria-hidden')).toBe('true')
+      expect(headingIcon.getAttribute('data-icon')).toBeNull()
+      expect(buttonIcon.innerHTML).not.toBe(headingIcon.innerHTML)
+    })
+    it('is offered even when the person has no listed devices: a CloudTAK-only person still needs it', async () => {
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [] })
+      await mount()
+      expect(lostPhoneButton()).toBeDefined()
+    })
+    it('is not drawn when device management is off, since the whole card is not', async () => {
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: false, devices: [] })
+      await mount()
+      expect(Array.from(container.querySelectorAll('button')).find((b) => b.textContent.trim() === 'I lost my phone')).toBeUndefined()
+    })
+    it('opens the dialog for the signed-in person, naming their own username, and lists only their revocable devices', async () => {
+      const cloudTak = { ...SEEN_DEVICE, clientUid: 'ada (Web)', clientType: 'cloudtak' }
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [SEEN_DEVICE, cloudTak] })
+      await mount()
+      expect(document.body.querySelector('[aria-labelledby="lost-my-phone-title"]')).toBeNull()
+      await act(async () => {
+        lostPhoneButton().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      const dialog = document.body.querySelector('[aria-labelledby="lost-my-phone-title"]')
+      expect(dialog).not.toBeNull()
+      expect(dialog.querySelector('label[for="lost-my-phone-confirm"]').textContent).toContain('ada')
+      expect(dialog.textContent).toContain(SEEN_DEVICE.clientUid)
+      expect(dialog.textContent).not.toContain('ada (Web)')
+    })
+    it('Cancel closes it again and sends nothing', async () => {
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [SEEN_DEVICE] })
+      await mount()
+      await act(async () => {
+        lostPhoneButton().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      const cancel = Array.from(document.body.querySelectorAll('[aria-labelledby="lost-my-phone-title"] button')).find((b) => b.textContent === 'Cancel')
+      await act(async () => {
+        cancel.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      expect(document.body.querySelector('[aria-labelledby="lost-my-phone-title"]')).toBeNull()
+      expect(deviceManagementAPI.lostMyDevice).not.toHaveBeenCalled()
+    })
   })
   describe('CloudTAK login sessions', () => {
     const CLOUDTAK_DEVICE = { ...SEEN_DEVICE, clientUid: 'chris@example.test (Web)', clientType: 'cloudtak' }

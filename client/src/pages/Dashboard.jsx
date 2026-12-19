@@ -18,6 +18,8 @@ import { getTakColorHex } from '../utils/takColors'
 import { getCountry } from '../utils/isoCountry'
 import { AndroidPlatformLogo, ApplePlatformLogo, CloudTakPlatformLogo } from '../components/PlatformLogos'
 import RevokeDeviceDialog from '../components/RevokeDeviceDialog'
+import LostMyPhoneDialog from '../components/LostMyPhoneDialog'
+import PhoneQuestionIcon from '../components/PhoneQuestionIcon'
 import DeviceListRow, { DeviceListHeader, DeviceListCard } from '../components/DeviceListRow'
 import { useCloudTakSessions, pickCloudTakSessionsHost } from '../components/CloudTakSessions'
 import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
@@ -132,6 +134,8 @@ export default function Dashboard({ user }) {
   const [devicesLoading, setDevicesLoading] = useState(true)
   const [devicesError, setDevicesError] = useState(null)
   const [deviceToRevoke, setDeviceToRevoke] = useState(null)
+  // "I lost my phone": the person signs themselves out everywhere
+  const [lostMyPhoneOpen, setLostMyPhoneOpen] = useState(false)
   // The CloudTAK login sessions of the signed-in user, under their CloudTAK certificate. One
   // request serves the table and the phone cards (both are in the DOM). Off unless the user has
   // a CloudTAK certificate, and drawn only when the server says the feature is on (a 404 is off).
@@ -928,10 +932,23 @@ export default function Dashboard({ user }) {
               <DevicePhoneMobileIcon className="h-5 w-5 mr-2 text-gray-900 dark:text-gray-100" />
               My Devices
             </h2>
-            <div className="flex items-center space-x-3">
+            <div className="flex flex-wrap items-center gap-3">
               <span className="text-sm text-gray-500 dark:text-gray-400">
                 {devices.length} device{devices.length !== 1 ? 's' : ''}
               </span>
+              {/* Signs the person out of everything, for a lost or stolen phone. Its own icon (a phone with a
+                  question mark): the plain phone is the My Devices heading's icon right beside it. Offered
+                  whenever the card is, even with no listed devices: a person who only uses CloudTAK needs it. */}
+              {user?.username && (
+                <button
+                  type="button"
+                  onClick={() => setLostMyPhoneOpen(true)}
+                  className="btn-secondary text-sm inline-flex items-center gap-2"
+                >
+                  <PhoneQuestionIcon className="h-5 w-5" />
+                  I lost my phone
+                </button>
+              )}
               {/* Only the advanced clients (ATAK, TAK Aware, TAKX) are enrolled;
                   the TAK.NZ app and CloudTAK sign in with the account. */}
               <Link to="/enrollment" className="btn-secondary text-sm">
@@ -1037,6 +1054,14 @@ export default function Dashboard({ user }) {
         />
       )}
 
+      {lostMyPhoneOpen && (
+        <LostMyPhoneDialog
+          targetUsername={user?.username}
+          devices={devices}
+          onClose={() => setLostMyPhoneOpen(false)}
+          onFinished={fetchDevices}
+        />
+      )}
       {/* My Channels */}
       <div className="card">
         <div className="flex items-center justify-between mb-4">

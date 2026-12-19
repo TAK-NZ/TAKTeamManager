@@ -25,6 +25,7 @@ fileMatchPattern: 'server/**/*.js'
 
 - The JWT is read only from the httpOnly `tak_session` cookie.
   - Never an `Authorization` header, URL parameter, or `localStorage`. The client has never stored a token.
+- A person's Team Manager login can be ended wholesale: `users.sessions_valid_after` is a per-person cut-off, and `resolveUserFromRequest` refuses any `tak_session` whose `iat` is at or before it (`server/utils/sessionCutoff.js`). Set it only through `UserSessionService.endTtmSessions`, never by a hand-written UPDATE, so it stays forward-only and on the application clock. Any new code that reads the cookie must go through `resolveUserFromRequest`, or it bypasses the cut-off.
 - Log only through the pino logger (`server/config/logger.js`).
   - `console.*` is an ESLint error in server code (`no-console` in `eslint.config.js`).
 - PII and secret-shaped fields are redacted at `info` and above. Unredacted values only at `LOG_LEVEL=debug`.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import {
   ChevronDownIcon,
@@ -36,9 +36,23 @@ import { sessionClient, sessionAddress, SESSION_CLIENT_KINDS } from '../utils/se
 const PAGE_SIZE = 10
 
 /**
- * @param {boolean} enabled  only a CloudTAK row of the signed-in user's own My Devices wants this
+ * Where a hook reads and ends sessions. The signed-in user's own sessions and a managed user's (seen by an
+ * administrator) are the same list, so one hook serves both; only the calls and the wording of a toast differ.
+ * `whose` completes "Could not refresh ___ CloudTAK login sessions."
  */
-export function useCloudTakSessions(enabled) {
+const OWN_SESSIONS_API = Object.freeze({
+  list: (paging) => cloudTakSessionsAPI.list(paging),
+  end: (sessionId) => cloudTakSessionsAPI.end(sessionId),
+  whose: 'your'
+})
+
+/**
+ * The sessions of ONE person, read through `api` (see `OWN_SESSIONS_API`; defaults to the signed-in user's own).
+ *
+ * @param {boolean} enabled  only a CloudTAK row wants this
+ * @param {{ list: Function, end: Function, whose: string }} [api]  must be referentially stable
+ */
+export function useCloudTakSessions(enabled, api = OWN_SESSIONS_API) {
   /** @type {[SessionsStatus, Function]} */
   const [status, setStatus] = useState('idle')
   const [sessions, setSessions] = useState([])
@@ -55,7 +69,7 @@ export function useCloudTakSessions(enabled) {
     const mine = ++generation.current
     setStatus((current) => (current === 'ready' ? current : 'loading'))
     try {
-      const response = await cloudTakSessionsAPI.list({ page: 0, limit: PAGE_SIZE })
+      const response = await api.list({ page: 0, limit: PAGE_SIZE })
       if (generation.current !== mine) return
       setSessions(response.data?.sessions ?? [])
       setTotal(response.data?.total ?? 0)
@@ -73,12 +87,12 @@ export function useCloudTakSessions(enabled) {
       }
       if (hadList.current) {
         // A failed reload never clears a rendered list
-        toast.error('Could not refresh your CloudTAK login sessions.')
+        toast.error(`Could not refresh ${api.whose} CloudTAK login sessions.`)
       } else {
         setStatus('error')
       }
     }
-  }, [])
+  }, [api])
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -93,7 +107,7 @@ export function useCloudTakSessions(enabled) {
     setLoadingMore(true)
     setMoreFailed(false)
     try {
-      const response = await cloudTakSessionsAPI.list({ page: page + 1, limit: PAGE_SIZE })
+      const response = await api.list({ page: page + 1, limit: PAGE_SIZE })
       if (generation.current !== mine) return
       const next = response.data?.sessions ?? []
       setSessions((current) => {
@@ -107,12 +121,12 @@ export function useCloudTakSessions(enabled) {
     } finally {
       if (generation.current === mine) setLoadingMore(false)
     }
-  }, [page, total])
+  }, [api, page, total])
 
   /** Ends one session. Resolves true when it is gone (including when it had ended already). */
   const end = useCallback(async (id) => {
     try {
-      await cloudTakSessionsAPI.end(id)
+      await api.end(id)
     } catch (error) {
       if (error?.response?.status !== 404) {
         toast.error(error?.response?.status === 502
@@ -125,9 +139,24 @@ export function useCloudTakSessions(enabled) {
     setTotal((current) => Math.max(current - 1, 0))
     toast.success('Login session ended.')
     return true
-  }, [])
+  }, [api])
 
   return { status, sessions, total, loadingMore, moreFailed, load, loadMore, end }
+}
+
+/**
+ * The sessions of a MANAGED user, for an administrator looking at that person's devices.
+ *
+ * @param {boolean} enabled  true once the person has a CloudTAK certificate to hang the folder under
+ * @param {number|string} userId  local `users.id` of the person
+ */
+export function useManagedUserCloudTakSessions(enabled, userId) {
+  const api = useMemo(() => ({
+    list: (paging) => cloudTakSessionsAPI.listForUser(userId, paging),
+    end: (sessionId) => cloudTakSessionsAPI.endForUser(userId, sessionId),
+    whose: 'their'
+  }), [userId])
+  return useCloudTakSessions(enabled, api)
 }
 
 /**
@@ -212,22 +241,41 @@ function PushOn() {
   )
 }
 
-/** The date first, then only the client's address: a long IPv6 address truncates, the date never does. */
+/**
+ * The date first, then only the client's address: a long IPv6 address truncates, the date never does.
+ * A second line says when the session was last used, when CloudTAK says so and it differs from when
+ * the session was made (an older CloudTAK sends no such time, and a session never refreshed was last
+ * used when it was made).
+ */
 function WhenAndWhere({ session, stacked }) {
   const address = sessionAddress(session.ip)
+  const showLastUsed = Boolean(session.last_used) && session.last_used !== session.created
   return (
-    <p className={`text-xs text-gray-500 dark:text-gray-400 ${stacked ? '' : 'flex items-baseline gap-1.5'}`}>
-      <span className={`whitespace-nowrap ${stacked ? 'block' : ''}`}>
-        <FormattedDate
-          value={session.created}
-          fallback="Unknown"
-          precision={DATE_PRECISION.DATE_TIME}
-          side={TOOLTIP_SIDES.RIGHT}
-        />
-      </span>
-      {address && !stacked && <span aria-hidden="true">·</span>}
-      {address && <span className={stacked ? 'block break-all' : 'truncate'}>{address}</span>}
-    </p>
+    <>
+      <p className={`text-xs text-gray-500 dark:text-gray-400 ${stacked ? '' : 'flex items-baseline gap-1.5'}`}>
+        <span className={`whitespace-nowrap ${stacked ? 'block' : ''}`}>
+          <FormattedDate
+            value={session.created}
+            fallback="Unknown"
+            precision={DATE_PRECISION.DATE_TIME}
+            side={TOOLTIP_SIDES.RIGHT}
+          />
+        </span>
+        {address && !stacked && <span aria-hidden="true">·</span>}
+        {address && <span className={stacked ? 'block break-all' : 'truncate'}>{address}</span>}
+      </p>
+      {showLastUsed && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          <span>Last used </span>
+          <FormattedDate
+            value={session.last_used}
+            fallback="Unknown"
+            precision={DATE_PRECISION.DATE_TIME}
+            side={TOOLTIP_SIDES.RIGHT}
+          />
+        </p>
+      )}
+    </>
   )
 }
 
@@ -289,7 +337,7 @@ function EndButton({ label, onClick }) {
  * The plain Cancel / Confirm tier: ending a session is reversible (the person signs in
  * again), unlike revoking a certificate. A session that is connected right now says so.
  */
-export function EndSessionDialog({ session, onCancel, onConfirm, ending }) {
+export function EndSessionDialog({ session, onCancel, onConfirm, ending, personName }) {
   const client = sessionClient(session)
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -341,8 +389,10 @@ export function EndSessionDialog({ session, onCancel, onConfirm, ending }) {
             </p>
           )}
           <p>
-            Whoever uses that app or browser will have to sign in to CloudTAK again. Your TAK.NZ
-            account and your other sessions are not affected.
+            Whoever uses that app or browser will have to sign in to CloudTAK again.{' '}
+            {personName
+              ? `${personName}'s TAK.NZ account and their other sessions are not affected.`
+              : 'Your TAK.NZ account and your other sessions are not affected.'}
           </p>
         </div>
         <div className="flex justify-end gap-3 p-4 border-t border-gray-200 dark:border-gray-700">
@@ -362,7 +412,7 @@ export function EndSessionDialog({ session, onCancel, onConfirm, ending }) {
  * The opened folder: the explanation, the sessions, "Show more", and the states in between.
  * `stacked` is the phone layout (cards under the CloudTAK card).
  */
-export function CloudTakSessionsPanel({ state, id, stacked = false }) {
+export function CloudTakSessionsPanel({ state, id, stacked = false, personName }) {
   const [target, setTarget] = useState(null)
   const [ending, setEnding] = useState(false)
 
@@ -377,7 +427,9 @@ export function CloudTakSessionsPanel({ state, id, stacked = false }) {
     <div id={id} className={stacked ? 'ml-2 border-l-2 border-gray-200 dark:border-gray-700 pl-3' : 'ml-8 border-l-2 border-gray-200 dark:border-gray-700 pl-4'}>
       <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
         <p className="px-4 py-2 border-b border-gray-200 dark:border-gray-700 text-xs text-gray-500 dark:text-gray-400">
-          Where your TAK.NZ account is signed in to CloudTAK. Ending a session signs that app or browser out.
+          {personName
+            ? `Where ${personName} is signed in to CloudTAK. Ending a session signs that app or browser out of CloudTAK.`
+            : 'Where your TAK.NZ account is signed in to CloudTAK. Ending a session signs that app or browser out.'}
         </p>
 
         {state.status === 'error' && (
@@ -391,7 +443,9 @@ export function CloudTakSessionsPanel({ state, id, stacked = false }) {
 
         {state.status === 'ready' && state.sessions.length === 0 && (
           <p className="px-4 py-6 text-sm text-gray-500 dark:text-gray-400">
-            No login sessions. CloudTAK signs you in again the next time you open it.
+            {personName
+              ? `No login sessions. CloudTAK signs ${personName} in again the next time they open it.`
+              : 'No login sessions. CloudTAK signs you in again the next time you open it.'}
           </p>
         )}
 
@@ -425,6 +479,7 @@ export function CloudTakSessionsPanel({ state, id, stacked = false }) {
         <EndSessionDialog
           session={target}
           ending={ending}
+          personName={personName}
           onCancel={() => setTarget(null)}
           onConfirm={confirm}
         />

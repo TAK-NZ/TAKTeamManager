@@ -6,6 +6,9 @@ const { getLogger } = require('../middleware/requestContext');
 const { isDeviceMgmtEnabled, isDeviceMgmtRevokeEnabled } = require('../config/deviceMgmt');
 const { isCloudTakSessionsEnabled } = require('../config/cloudtakSessions');
 const CloudTakSessionService = require('../services/CloudTakSessionService');
+const UserSessionService = require('../services/UserSessionService');
+const LostDeviceService = require('../services/LostDeviceService');
+const { lostDeviceSelfLimiter } = require('../middleware/rateLimiters');
 const EventPublisher = require('../services/EventPublisher');
 const DeviceManagementService = require('../services/DeviceManagementService');
 const { writeAuditLog } = require('../utils/auditLog');
@@ -495,6 +498,155 @@ router.get('/users/:userId/devices', authenticateToken, authorize, [
   }
 });
 
+// CloudTAK login sessions of a MANAGED user, shown to an administrator under the CloudTAK
+// row of that user's Devices. The authorize layer has already answered "is this user managed
+// by the caller" (`cloudtak_sessions:read:managed`); the handler asks again before it calls
+// CloudTAK (defense in depth, as the revoke routes do), and the username sent to CloudTAK is
+// read from the target's row in the database, never from the request. Same flag as the self
+// routes: off answers 404 and the client draws no folder.
+router.get('/users/:userId/cloudtak-sessions', authenticateToken, authorize, [
+  param('userId').isInt().withMessage('userId must be an integer'),
+  query('page').optional().isInt({ min: 0 }).withMessage('page must be 0 or more'),
+  query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('limit must be between 1 and 50')
+], async (req, res) => {
+  if (respondNotFoundWhenSessionsDisabled(res)) {
+    return;
+  }
+  if (respondBadRequestOnValidationErrors(req, res)) {
+    return;
+  }
+  try {
+    await DeviceManagementService.assertManagedUser(req.user, req.params.userId);
+    const target = await UserSessionService.getTarget(req.params.userId);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const result = await CloudTakSessionService.listSessions(target.username, {
+      page: req.query.page,
+      limit: req.query.limit
+    });
+    return res.json(result);
+  } catch (error) {
+    return handleServiceError(res, error, 'Failed to list the CloudTAK login sessions of the requested user');
+  }
+});
+// End one CloudTAK login session of a managed user. Audited as `cloudtak_session.end`: the
+// administrator is the actor, the target user is the resource, and the details hold the
+// session id and the target user id only (no address, no user agent).
+router.delete('/users/:userId/cloudtak-sessions/:sessionId', authenticateToken, authorize, [
+  param('userId').isInt().withMessage('userId must be an integer'),
+  param('sessionId').matches(SESSION_ID_PATTERN).withMessage('sessionId must be a session id')
+], async (req, res) => {
+  if (respondNotFoundWhenSessionsDisabled(res)) {
+    return;
+  }
+  if (respondBadRequestOnValidationErrors(req, res)) {
+    return;
+  }
+  try {
+    await DeviceManagementService.assertManagedUser(req.user, req.params.userId);
+    const target = await UserSessionService.getTarget(req.params.userId);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    await CloudTakSessionService.endSession(target.username, req.params.sessionId);
+    await writeAuditLog({
+      userId: req.user.userId,
+      action: 'cloudtak_session.end',
+      resourceType: 'user',
+      resourceId: target.id,
+      details: { sessionId: req.params.sessionId, targetUserId: target.id }
+    });
+    return res.json({ ended: true });
+  } catch (error) {
+    return handleServiceError(res, error, 'Failed to end the CloudTAK login session of the requested user');
+  }
+});
+// Lost device: sign a managed user out so a lost or stolen device cannot get back in (see
+// `LostDeviceService`). The body names what to do: `confirmation` (the person's username,
+// exactly), optionally a `clientUid` whose certificate to revoke, a `sessionId` to end one
+// CloudTAK session instead of all, and `steps` to run only some steps (a retry). Order of
+// checks, as on the revoke routes: authorization, then the arming gate for a certificate,
+// then the confirmation, and only then the first step. 200 when every step finished; 502
+// with the same per-step body when one did not, so the administrator can run it again.
+router.post('/users/:userId/lost-device', authenticateToken, authorize, [
+  param('userId').isInt().withMessage('userId must be an integer'),
+  body('confirmation').exists().withMessage('confirmation is required'),
+  body('clientUid').optional().isString().notEmpty().withMessage('clientUid must be a device uid'),
+  body('sessionId').optional().matches(SESSION_ID_PATTERN).withMessage('sessionId must be a session id'),
+  body('steps').optional().isArray({ min: 1, max: LostDeviceService.STEP_ORDER.length }).withMessage('steps must be a list of steps'),
+  body('steps.*').optional().isIn(LostDeviceService.STEP_ORDER).withMessage('unknown step')
+], async (req, res) => {
+  if (respondNotFoundWhenDisabled(res)) {
+    return;
+  }
+  if (respondBadRequestOnValidationErrors(req, res)) {
+    return;
+  }
+  const { userId } = req.params;
+  const { confirmation, clientUid, sessionId, steps } = req.body;
+  try {
+    if (clientUid) {
+      // Both legs (managed user, device is theirs, not a CloudTAK certificate), then the arming gate
+      await DeviceManagementService.assertCanRevokeManaged(req.user, userId, clientUid);
+      if (respondForbiddenWhenRevokeDisarmed(res)) {
+        return undefined;
+      }
+    } else {
+      await DeviceManagementService.assertManagedUser(req.user, userId);
+    }
+    const result = await LostDeviceService.run(userId, req.user, { confirmation, clientUid, sessionId, steps });
+    if (result.status === 'completed') {
+      return res.json(result);
+    }
+    return res.status(502).json({ error: 'Lost device did not finish; run it again', ...result });
+  } catch (error) {
+    if (error instanceof LostDeviceService.LostDeviceError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    return handleServiceError(res, error, 'Failed to run Lost device for the requested user');
+  }
+});
+// "I lost my phone": the caller signs THEMSELVES out everywhere (Authentik, Team Manager, CloudTAK), and may revoke
+// the certificate of one of their own non-CloudTAK devices. Self-scoped like `/me/devices`: the person is
+// `req.user`, the body names no user, and `confirmation` must be that person's own username, exactly. The run ends
+// the caller's own Team Manager cookie too, so a later request from the same page is refused (401); the client then
+// calls the logout route, which clears the cookie. Rate limited per person. Order of checks as on
+// the revoke routes: certificate ownership, then the arming gate, then the confirmation, and only then the first
+// step. 200 when every step finished; 502 with the same per-step body when one did not. A failed Team Manager step
+// leaves the caller signed in here, so the client can offer to run it again.
+router.post('/me/lost-device', authenticateToken, authorize, lostDeviceSelfLimiter, [
+  body('confirmation').exists().withMessage('confirmation is required'),
+  body('clientUid').optional().isString().notEmpty().withMessage('clientUid must be a device uid'),
+  body('steps').optional().isArray({ min: 1, max: LostDeviceService.STEP_ORDER.length }).withMessage('steps must be a list of steps'),
+  body('steps.*').optional().isIn(LostDeviceService.STEP_ORDER).withMessage('unknown step')
+], async (req, res) => {
+  if (respondNotFoundWhenDisabled(res)) {
+    return;
+  }
+  if (respondBadRequestOnValidationErrors(req, res)) {
+    return;
+  }
+  const { confirmation, clientUid, steps } = req.body;
+  try {
+    if (clientUid) {
+      await DeviceManagementService.assertCanRevokeOwn(req.user.userId, clientUid);
+      if (respondForbiddenWhenRevokeDisarmed(res)) {
+        return undefined;
+      }
+    }
+    const result = await LostDeviceService.runOwn(req.user, { confirmation, clientUid, steps });
+    if (result.status === 'completed') {
+      return res.json(result);
+    }
+    return res.status(502).json({ error: 'Signing you out did not finish', ...result });
+  } catch (error) {
+    if (error instanceof LostDeviceService.LostDeviceError) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    return handleServiceError(res, error, 'Failed to sign you out everywhere');
+  }
+});
 // Requirements 7.1, 7.3, 7.4, 7.5, 12.9, 12.10: self-service revocation.
 // Ownership is asserted first (403 when the Device is not the caller's,
 // including when no such Device exists), then Revoke_Enabled (403 naming the

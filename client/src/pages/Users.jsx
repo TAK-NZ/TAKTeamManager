@@ -1100,6 +1100,8 @@ export default function Users({ user }) {
         <UserDevicesModal
           userId={devicesForUser.local_user_id}
           userName={devicesForUser.name || devicesForUser.username || devicesForUser.email}
+          userUsername={devicesForUser.username}
+          userEmail={devicesForUser.email}
           onClose={() => setDevicesForUser(null)}
         />
       )}

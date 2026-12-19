@@ -3,6 +3,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import SuspendAccountDialog from './SuspendAccountDialog.jsx'
+import toast from 'react-hot-toast'
 import { usersAPI } from '../services/api'
 
 // Bugfix (consistency with "Permanently Delete User"/"Delete Channel"):
@@ -142,6 +143,32 @@ describe('SuspendAccountDialog (mounted)', () => {
       expect(onClose).toHaveBeenCalledTimes(1)
     })
 
+    describe('ending the person\'s login sessions (done by the server after the suspension)', () => {
+      const suspendWith = async (sessions) => {
+        usersAPI.suspendAccount.mockResolvedValue({ data: { userId: TARGET_USER_ID, accountStatus: 'suspended', sessions } })
+        await mount()
+        await type(TARGET_USERNAME)
+        await click(confirmButton())
+      }
+      it('warns, naming the person and where to retry, when a side could not be ended, and still completes', async () => {
+        await suspendWith({ authentik: { status: 'ok', ended: 1 }, cloudtak: { status: 'failed', error: 'CloudTAK did not end the sessions' } })
+        expect(toast.success).toHaveBeenCalledWith('Account suspended')
+        expect(toast.error).toHaveBeenCalledTimes(1)
+        expect(toast.error.mock.calls[0][0]).toBe(
+          "Account suspended, but Jane Doe's CloudTAK sessions could not be ended. Open their Devices and use Lost device to try again."
+        )
+        expect(onCompleted).toHaveBeenCalledTimes(1)
+        expect(onClose).toHaveBeenCalledTimes(1)
+      })
+      it('shows no warning when both sides were ended or skipped', async () => {
+        await suspendWith({ authentik: { status: 'ok', ended: 2 }, cloudtak: { status: 'skipped', reason: 'disabled' } })
+        expect(toast.error).not.toHaveBeenCalled()
+      })
+      it('shows no warning when an older server sends no sessions at all', async () => {
+        await suspendWith(undefined)
+        expect(toast.error).not.toHaveBeenCalled()
+      })
+    })
     it('clears the typed confirmation and closes on Cancel', async () => {
       await mount()
       await type(TARGET_USERNAME)
@@ -178,6 +205,12 @@ describe('SuspendAccountDialog (mounted)', () => {
       expect(confirmButton().disabled).toBe(false)
     })
 
+    it('never warns about sessions: unsuspending ends none', async () => {
+      usersAPI.unsuspendAccount.mockResolvedValue({ data: { sessions: { authentik: { status: 'failed' } } } })
+      await mount({ mode: 'unsuspend' })
+      await click(confirmButton())
+      expect(toast.error).not.toHaveBeenCalled()
+    })
     it('calls unsuspendAccount on confirm', async () => {
       await mount({ mode: 'unsuspend' })
       await click(confirmButton())

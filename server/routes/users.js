@@ -2230,7 +2230,7 @@ router.post('/bulk-suspend', authenticateToken, authorize, async (req, res) => {
         continue;
       }
       const outcome = await AccountLifecycleService.suspendAccount(targetUserId, req.user);
-      results.push({ userId: targetUserId, success: true, accountStatus: outcome.accountStatus });
+      results.push({ userId: targetUserId, success: true, accountStatus: outcome.accountStatus, sessions: outcome.sessions });
       successCount++;
     } catch (error) {
       let message = 'Failed to suspend account';

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import ResetMfaDialog from './ResetMfaDialog.jsx'
+import toast from 'react-hot-toast'
 import { usersAPI } from '../services/api'
 vi.mock('../services/api', () => ({ usersAPI: { resetMfa: vi.fn() } }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }))
@@ -59,6 +60,39 @@ describe('ResetMfaDialog (mounted)', () => {
     expect(usersAPI.resetMfa).toHaveBeenCalledWith(42, true)
     expect(onCompleted).toHaveBeenCalled()
     expect(onClose).toHaveBeenCalled()
+  })
+  it('also ends CloudTAK sessions: warns, and still completes, when CloudTAK could not end them', async () => {
+    usersAPI.resetMfa.mockResolvedValue({ data: { cloudtakSessions: { status: 'failed' } } })
+    await mount()
+    await click(container.querySelector('#reset-mfa-identity'))
+    await click(confirmButton())
+    expect(toast.success).toHaveBeenCalledWith('MFA reset. A new sign-in link was emailed.')
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(toast.error.mock.calls[0][0]).toBe(
+      "MFA reset, but Pat Lee's CloudTAK sessions could not be ended. Open their Devices and use Lost device to try again."
+    )
+    expect(onCompleted).toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalled()
+  })
+  it('warns about the TAK Team Manager sessions too, naming both sides when both failed', async () => {
+    usersAPI.resetMfa.mockResolvedValue({ data: { ttmSessions: { status: 'failed' }, cloudtakSessions: { status: 'failed' } } })
+    await mount()
+    await click(container.querySelector('#reset-mfa-identity'))
+    await click(confirmButton())
+    expect(toast.error.mock.calls[0][0]).toBe(
+      "MFA reset, but Pat Lee's TAK Team Manager sessions and CloudTAK sessions could not be ended. Open their Devices and use Lost device to try again."
+    )
+  })
+  it('shows no warning when the CloudTAK sessions were ended or the feature is off', async () => {
+    for (const cloudtakSessions of [{ status: 'ok', ended: 2 }, { status: 'skipped', reason: 'disabled' }, undefined]) {
+      usersAPI.resetMfa.mockResolvedValue({ data: { cloudtakSessions } })
+      await mount()
+      await click(container.querySelector('#reset-mfa-identity'))
+      await click(confirmButton())
+      await act(async () => root.unmount())
+      root = null
+    }
+    expect(toast.error).not.toHaveBeenCalled()
   })
   it('shows the server message and stays open when the reset is refused', async () => {
     usersAPI.resetMfa.mockRejectedValue({ response: { data: { error: 'Only a Global Manager can reset the MFA of an administrator' } } })

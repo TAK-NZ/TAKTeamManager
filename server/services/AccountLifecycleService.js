@@ -2,6 +2,8 @@ const pool = require('../config/database');
 const EventPublisher = require('./EventPublisher');
 const logger = require('../config/logger').createLogger('AccountLifecycleService');
 const { fetchWithTimeout } = require('../utils/fetchWithTimeout');
+const UserSessionService = require('./UserSessionService');
+const { writeAuditLog } = require('../utils/auditLog');
 
 /**
  * account-lifecycle-management Requirement 1 Criterion 5: thrown by
@@ -232,7 +234,61 @@ class AccountLifecycleService {
       }
     }
 
-    return { userId: targetUserId, accountStatus: 'suspended' };
+    // Step 6 -- end the person's login sessions, strictly post-commit and best-effort like the PATCH above.
+    // Besides `is_active=false` and the certificate revokes, the person's open Authentik sessions (up to 16 hours),
+    // their Team Manager sessions and their CloudTAK login and refresh tokens are ended here. A failure is logged and
+    // reported, never thrown: the suspension stays in force and the administrator can run Lost device on the person
+    // to try again.
+    const sessions = await AccountLifecycleService.endSessionsAfterSuspend(targetUserId, authentikUserId, actingUserId);
+
+    return { userId: targetUserId, accountStatus: 'suspended', sessions };
+  }
+
+  /**
+   * Post-commit, best-effort: end the Authentik, Team Manager and CloudTAK sessions of a person just suspended.
+   * The Team Manager cut-off also keeps a cookie from before the suspension from being accepted again after an
+   * unsuspend: while suspended the cookie is refused because `user_cache.is_active` is false, and the cut-off holds
+   * after that changes.
+   * Never throws. The outcome of each side is returned (and audited) so the administrator can see a failure.
+   *
+   * @param {number} targetUserId local `users.id`
+   * @param {string|null|undefined} authentikUserId
+   * @param {number|null} [actingUserId] the administrator, for the audit row
+   * @returns {Promise<{authentik: object, ttm: object, cloudtak: object}>}
+   */
+  static async endSessionsAfterSuspend(targetUserId, authentikUserId, actingUserId = null) {
+    let sessions;
+    try {
+      const person = await UserSessionService.getTarget(targetUserId);
+      sessions = await UserSessionService.endAllSessions({
+        userId: targetUserId,
+        authentikUserId: authentikUserId ?? null,
+        username: person ? person.username : null
+      });
+    } catch (error) {
+      logger.error({ err: error, targetUserId }, 'Failed to end the sessions of a suspended account');
+      sessions = {
+        authentik: { status: 'failed', error: UserSessionService.FAILURE_TEXT.authentik },
+        ttm: { status: 'failed', error: UserSessionService.FAILURE_TEXT.ttm },
+        cloudtak: { status: 'failed', error: UserSessionService.FAILURE_TEXT.cloudtak }
+      };
+    }
+    if (UserSessionService.hasFailure(sessions)) {
+      logger.warn({ targetUserId, sessions }, 'A suspended account still has sessions: run Lost device to retry');
+    }
+    // Best-effort audit row of what was attempted; the suspension's own row was written in the transaction
+    await writeAuditLog({
+      userId: actingUserId,
+      action: 'user.suspend_sessions',
+      resourceType: 'user',
+      resourceId: targetUserId,
+      details: {
+        authentik: { status: sessions.authentik.status, ...(Number.isInteger(sessions.authentik.ended) ? { ended: sessions.authentik.ended } : {}) },
+        ttm: { status: sessions.ttm.status },
+        cloudtak: { status: sessions.cloudtak.status, ...(Number.isInteger(sessions.cloudtak.ended) ? { ended: sessions.cloudtak.ended } : {}) }
+      }
+    });
+    return sessions;
   }
 
   /**

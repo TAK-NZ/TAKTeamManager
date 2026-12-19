@@ -222,6 +222,25 @@ async function resolveTeamAdminOfBodyTeamId(req) {
 }
 
 /**
+ * Shared body of the three `:managed` resolvers for a managed user's CloudTAK sessions and the Lost device action
+ * (`cloudtak_sessions:read:managed`, `cloudtak_sessions:end:managed`, `device_mgmt:lost_device:managed`): a
+ * Global_Manager, or an admin for whom the `:userId` route param names a Managed_User. A missing param is denied.
+ * A throw propagates to `isSatisfiedWithRowScopedChecks`, which logs it and fails closed.
+ *
+ * @param {import('express').Request} req
+ * @returns {Promise<boolean>}
+ */
+async function resolveManagedUser(req) {
+  if (req.user && req.user.is_global_manager) {
+    return true;
+  }
+  const targetUserId = req.params && req.params.userId;
+  if (!targetUserId) {
+    return false;
+  }
+  return DeviceManagementService.isManagedUser(req.user, targetUserId);
+}
+/**
  * Row-scoped permission resolver functions.
  *
  * `resolveAccess` (server/config/permissions.registry.js) only checks
@@ -873,6 +892,21 @@ const rowScopedResolvers = {
     return DeviceManagementService.sameUserId(device.user_id, targetUserId);
   },
 
+  /**
+   * `cloudtak_sessions:read:managed`, `cloudtak_sessions:end:managed` and `device_mgmt:lost_device:managed` -- the
+   * admin routes for a managed user's CloudTAK login sessions and the Lost device action. Satisfied if the requesting
+   * user is a Global_Manager OR the `:userId` route param names a Managed_User of the requesting admin, the same
+   * answer `device_mgmt:read:managed` gives (one `isManagedUser`, so the resolvers cannot disagree about who an admin
+   * manages). The route handlers repeat the assertion before they call CloudTAK or Authentik.
+   *
+   * Per this module's contract a throw propagates to `isSatisfiedWithRowScopedChecks`, which logs it and fails closed.
+   *
+   * @param {import('express').Request} req
+   * @returns {Promise<boolean>}
+   */
+  'cloudtak_sessions:read:managed': async (req) => resolveManagedUser(req),
+  'cloudtak_sessions:end:managed': async (req) => resolveManagedUser(req),
+  'device_mgmt:lost_device:managed': async (req) => resolveManagedUser(req),
   /**
    * `user:suspend` — account-lifecycle-management Requirement 1 Criteria
    * 1, 6: backs both `POST /api/users/:userId/suspend` and

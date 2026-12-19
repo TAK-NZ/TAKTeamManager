@@ -291,7 +291,8 @@ describe('UserDevicesModal (mounted)', () => {
     const dialog = container.querySelector('[role="dialog"]')
     expect(dialog.className).toContain('w-full h-full')
     expect(dialog.className).toContain('sm:rounded-lg')
-    expect(dialog.className).toContain('sm:max-w-3xl')
+    // Wide enough for the sessions folder's rows beside the device columns
+    expect(dialog.className).toContain('sm:max-w-4xl')
     expect(dialog.className).not.toMatch(/(?<!sm:)rounded-lg/)
   })
 

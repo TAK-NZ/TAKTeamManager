@@ -166,7 +166,7 @@ The one deliberate exception is **`AUTHENTIK_SYNC_ENABLED`**: an operational kil
 | `DEVICE_MGMT_REVOKE_ENABLED` | Server-only | Revocation disarmed; 403, queued revoke logged as dry-run |
 | `CERT_EXPIRY_NOTIFICATIONS_ENABLED` | Server-only | Requires device management too; daily job no-ops |
 | `CLOUDTAK_ENABLED` | Server-only | Agency-group enqueue sites skipped |
-| `CLOUDTAK_SESSIONS_ENABLED` | Server-only | CloudTAK login session routes answer 404, no folder under the CloudTAK row |
+| `CLOUDTAK_SESSIONS_ENABLED` | Server-only | CloudTAK login session routes (own and an administrator's view of a managed user) answer 404, no folder under the CloudTAK row, and suspend, Reset MFA and Lost device skip ending CloudTAK sessions (the Authentik sign-out still happens) |
 | `OFFLINE_MAPS_ENABLED` | Server-only | Routes 404, download card hidden |
 | `DEVICE_MGMT_EXPIRY_WARNING_DAYS` | Client-exposed | Presentation only (how a date is drawn) |
 

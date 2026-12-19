@@ -72,18 +72,28 @@ describe('CloudTakSessionService.listSessions', () => {
     expect(result.total).toBe(12);
     expect(result.sessions).toHaveLength(1);
     expect(Object.keys(result.sessions[0]).sort()).toEqual([
-      'active', 'browser', 'created', 'device_type', 'id', 'ip', 'os', 'push', 'user_agent'
+      'active', 'browser', 'created', 'device_type', 'id', 'ip', 'last_used', 'os', 'push', 'user_agent'
     ]);
     expect(JSON.stringify(result)).not.toContain('fcm-token');
     expect(JSON.stringify(result)).not.toContain('chris@example.test');
     expect(result.sessions[0]).toMatchObject({ id: SESSION_ID, active: true, push: true });
   });
 
+  it('passes on when the session was last used, as CloudTAK sends it, and leaves it empty for an older CloudTAK', async () => {
+    const lastUsed = '2026-12-19T09:03:00.000Z';
+    const { fetchFn } = fakeFetch(() => jsonResponse(200, {
+      total: 2,
+      items: [{ ...CLOUDTAK_ITEM, last_used: lastUsed }, { ...CLOUDTAK_ITEM, id: SESSION_ID.replace(/0$/, '1') }]
+    }));
+    const { sessions } = await CloudTakSessionService.listSessions('u', {}, { env: ENV, fetchFn });
+    expect(sessions[0].last_used).toBe(lastUsed);
+    expect(sessions[1].last_used).toBe('');
+  });
   it('tolerates missing optional fields', async () => {
     const { fetchFn } = fakeFetch(() => jsonResponse(200, { total: 1, items: [{ id: SESSION_ID }] }));
     const { sessions } = await CloudTakSessionService.listSessions('u', {}, { env: ENV, fetchFn });
     expect(sessions[0]).toEqual({
-      id: SESSION_ID, created: '', ip: '', device_type: '', browser: '', os: '', user_agent: '', active: false, push: false
+      id: SESSION_ID, created: '', last_used: '', ip: '', device_type: '', browser: '', os: '', user_agent: '', active: false, push: false
     });
   });
 
