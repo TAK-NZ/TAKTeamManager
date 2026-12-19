@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
-import { XMarkIcon } from '@heroicons/react/24/outline'
+import { XMarkIcon, DevicePhoneMobileIcon } from '@heroicons/react/24/outline'
 import { deviceManagementAPI } from '../services/api'
 import RevokeDeviceDialog from './RevokeDeviceDialog'
+import LostDeviceDialog from './LostDeviceDialog'
+import ResetMfaDialog from './ResetMfaDialog'
+import { useManagedUserCloudTakSessions, pickCloudTakSessionsHost } from './CloudTakSessions'
 import DeviceListRow, { DeviceListHeader, DeviceListCard, NEVER_SEEN_LABEL } from './DeviceListRow'
 
 /**
@@ -126,15 +129,27 @@ export function useDeviceManagementEnabled() {
  * @param {number|string} props.userId LOCAL `users.id` of the target user.
  * @param {string} [props.userName] display name shown in the title and in
  *   the revoke confirmation prompt.
+ * @param {string} [props.userUsername] the person's username. Lost device is offered only when it is given, because
+ *   the administrator confirms by typing it.
+ * @param {string} [props.userEmail] shown by the Reset MFA dialog that Lost device can open.
  * @param {() => void} props.onClose
  */
-export default function UserDevicesModal({ userId, userName, onClose }) {
+export default function UserDevicesModal({ userId, userName, userUsername, userEmail, onClose }) {
   const [devices, setDevices] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [deviceToRevoke, setDeviceToRevoke] = useState(null)
+  const [lostDeviceOpen, setLostDeviceOpen] = useState(false)
+  const [resetMfaOpen, setResetMfaOpen] = useState(false)
 
   const targetName = userName || 'this user'
+
+  // The CloudTAK login sessions of this person, as a folder under their newest CloudTAK certificate (the
+  // administrator's counterpart of the folder on My Devices). Read once a CloudTAK certificate is on the list;
+  // a 404 from the server means the feature is off and no folder is drawn.
+  const sessionsHost = pickCloudTakSessionsHost(devices)
+  const sessions = useManagedUserCloudTakSessions(Boolean(sessionsHost), userId)
+  const sessionsFor = (device) => (sessionsHost && device.clientUid === sessionsHost.clientUid ? sessions : undefined)
 
   const fetchDevices = useCallback(async () => {
     setLoading(true)
@@ -160,7 +175,7 @@ export default function UserDevicesModal({ userId, userName, onClose }) {
   // first by its own handler.
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !deviceToRevoke) {
+      if (event.key === 'Escape' && !deviceToRevoke && !lostDeviceOpen && !resetMfaOpen) {
         onClose()
       }
     }
@@ -168,7 +183,7 @@ export default function UserDevicesModal({ userId, userName, onClose }) {
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [onClose, deviceToRevoke])
+  }, [onClose, deviceToRevoke, lostDeviceOpen, resetMfaOpen])
 
   return (
     <>
@@ -179,7 +194,7 @@ export default function UserDevicesModal({ userId, userName, onClose }) {
           role="dialog"
           aria-modal="true"
           aria-labelledby="user-devices-title"
-          className="bg-white dark:bg-gray-800 shadow-xl w-full h-full sm:rounded-lg sm:max-w-3xl sm:h-auto sm:max-h-[90vh] overflow-y-auto"
+          className="bg-white dark:bg-gray-800 shadow-xl w-full h-full sm:rounded-lg sm:max-w-4xl sm:h-auto sm:max-h-[90vh] overflow-y-auto"
         >
           <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
             <div>
@@ -209,6 +224,22 @@ export default function UserDevicesModal({ userId, userName, onClose }) {
               </p>
             )}
 
+            {!loading && !error && userUsername && (
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <p className="text-sm text-gray-600 dark:text-gray-400 max-w-md">
+                  Lost or stolen? Sign {targetName} out and, if you want, revoke a certificate.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setLostDeviceOpen(true)}
+                  className="btn-danger text-sm inline-flex items-center gap-2"
+                >
+                  <DevicePhoneMobileIcon className="h-5 w-5" aria-hidden="true" />
+                  Lost device
+                </button>
+              </div>
+            )}
+
             {loading ? (
               <div className="text-center py-8">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
@@ -231,6 +262,8 @@ export default function UserDevicesModal({ userId, userName, onClose }) {
                       key={device.clientUid}
                       device={device}
                       onRevoke={setDeviceToRevoke}
+                      sessions={sessionsFor(device)}
+                      sessionsPersonName={targetName}
                     />
                   ))}
                 </div>
@@ -253,6 +286,8 @@ export default function UserDevicesModal({ userId, userName, onClose }) {
                           device={device}
                           onRevoke={setDeviceToRevoke}
                           compact
+                          sessions={sessionsFor(device)}
+                          sessionsPersonName={targetName}
                         />
                       ))}
                     </tbody>
@@ -281,6 +316,40 @@ export default function UserDevicesModal({ userId, userName, onClose }) {
           userName={userName}
           onClose={() => setDeviceToRevoke(null)}
           onRevoked={fetchDevices}
+        />
+      )}
+
+      {/* Lost device: sign the person out everywhere (see LostDeviceDialog). The certificate revoke it
+          can queue is the same device-scoped revoke as above, so a refresh shows the device as revoked
+          once TAK Server confirms. "Reset MFA instead" opens the existing dialog, not a copy of it. */}
+      {lostDeviceOpen && (
+        <LostDeviceDialog
+          targetUserId={userId}
+          targetName={userName}
+          targetUsername={userUsername}
+          devices={devices}
+          sessions={sessionsHost ? sessions : undefined}
+          onClose={() => setLostDeviceOpen(false)}
+          onFinished={() => {
+            fetchDevices()
+            if (sessionsHost) sessions.load()
+          }}
+          onResetMfa={() => {
+            setLostDeviceOpen(false)
+            setResetMfaOpen(true)
+          }}
+        />
+      )}
+      {resetMfaOpen && (
+        <ResetMfaDialog
+          targetUserId={userId}
+          targetName={userName}
+          targetEmail={userEmail}
+          onClose={() => setResetMfaOpen(false)}
+          onCompleted={() => {
+            fetchDevices()
+            if (sessionsHost) sessions.load()
+          }}
         />
       )}
     </>

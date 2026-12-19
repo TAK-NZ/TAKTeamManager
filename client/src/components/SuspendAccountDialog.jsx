@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { XMarkIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { usersAPI } from '../services/api'
+import { sessionFailureWarning } from '../utils/sessionOutcome'
 
 /**
  * account-lifecycle-management Requirement 1: the Suspend/Unsuspend
@@ -81,13 +82,21 @@ export default function SuspendAccountDialog({ mode, targetUserId, targetName, t
     setServerError(null)
 
     try {
+      let suspendResult = null
       if (isSuspend) {
-        await usersAPI.suspendAccount(targetUserId)
+        suspendResult = await usersAPI.suspendAccount(targetUserId)
       } else {
         await usersAPI.unsuspendAccount(targetUserId)
       }
 
       toast.success(isSuspend ? 'Account suspended' : 'Account unsuspended')
+      // Suspending also ends the person's login sessions, best effort; say so when that did not fully work
+      const sessionWarning = isSuspend
+        ? sessionFailureWarning('Account suspended', targetName, suspendResult?.data?.sessions)
+        : null
+      if (sessionWarning) {
+        toast.error(sessionWarning, { duration: 10000 })
+      }
       setConfirmInput('')
       onCompleted?.()
       onClose()

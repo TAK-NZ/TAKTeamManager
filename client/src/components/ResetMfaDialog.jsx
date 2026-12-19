@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { XMarkIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { usersAPI } from '../services/api'
+import { sessionFailureWarning } from '../utils/sessionOutcome'
 /**
  * Confirmation dialog for resetting a person's MFA, shared by the Users page and the team member lists.
  *
@@ -43,8 +44,16 @@ export default function ResetMfaDialog({ targetUserId, targetName, targetEmail, 
     setSubmitting(true)
     setServerError(null)
     try {
-      await usersAPI.resetMfa(targetUserId, true)
+      const response = await usersAPI.resetMfa(targetUserId, true)
       toast.success('MFA reset. A new sign-in link was emailed.')
+      // The reset also ends their CloudTAK login sessions, best effort; say so when that did not work
+      const sessionWarning = sessionFailureWarning('MFA reset', displayName, {
+        ttm: response?.data?.ttmSessions,
+        cloudtak: response?.data?.cloudtakSessions
+      })
+      if (sessionWarning) {
+        toast.error(sessionWarning, { duration: 10000 })
+      }
       onCompleted?.()
       onClose()
     } catch (error) {

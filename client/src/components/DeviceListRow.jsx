@@ -435,13 +435,13 @@ function DateLineLabel({ children }) {
  *   which owns the REVOKE type-in confirmation.
  * @param {boolean} [props.compact] tighter horizontal padding, for the modal.
  */
-export default function DeviceListRow({ device, onRevoke, compact = false, sessions }) {
+export default function DeviceListRow({ device, onRevoke, compact = false, sessions, sessionsPersonName }) {
   const padding = compact ? 'px-4 py-4' : 'px-6 py-4'
   // The CloudTAK login sessions folder under a CloudTAK row. `sessions` is the state from
   // `useCloudTakSessions`, held by the caller so the table and the phone cards (both in the DOM,
-  // one hidden) share ONE request. Only the signed-in user's OWN My Devices card passes it: the
-  // sessions route is self-scoped, so another person's row (the user-details modal) must never
-  // draw it.
+  // one hidden) share ONE request. The caller decides whose sessions they are: the signed-in
+  // user's own (My Devices, `sessionsPersonName` unset) or a managed user's (the administrator's
+  // user-details modal, which passes the person's name so the wording names them).
   const hasFolder = Boolean(sessions) && hasSessionsFolder(sessions)
   const [folderOpen, setFolderOpen] = useState(false)
   const panelId = `cloudtak-sessions-${useId()}`
@@ -616,7 +616,7 @@ export default function DeviceListRow({ device, onRevoke, compact = false, sessi
     {hasFolder && folderOpen && (
       <tr>
         <td colSpan={DEVICE_LIST_COLUMNS.length} className={`${padding} pt-0 bg-white dark:bg-gray-800`}>
-          <CloudTakSessionsPanel state={sessions} id={panelId} />
+          <CloudTakSessionsPanel state={sessions} id={panelId} personName={sessionsPersonName} />
         </td>
       </tr>
     )}
@@ -650,7 +650,7 @@ export default function DeviceListRow({ device, onRevoke, compact = false, sessi
  * @param {(device: object) => void} props.onRevoke same contract as
  *   `DeviceListRow`'s `onRevoke`.
  */
-export function DeviceListCard({ device, onRevoke, sessions }) {
+export function DeviceListCard({ device, onRevoke, sessions, sessionsPersonName }) {
   const { isRevoked, tooltip, isConnected, expiryMarker, callsignMismatch, observedCallsign, canRevoke } =
     computeDeviceRowState(device)
   // See DeviceListRow: `sessions` is the signed-in user's own, held by the caller
@@ -773,7 +773,7 @@ export function DeviceListCard({ device, onRevoke, sessions }) {
           panelId={panelId}
         />
       )}
-      {hasFolder && folderOpen && <CloudTakSessionsPanel state={sessions} id={panelId} stacked />}
+      {hasFolder && folderOpen && <CloudTakSessionsPanel state={sessions} id={panelId} stacked personName={sessionsPersonName} />}
     </div>
   )
 }

@@ -4249,6 +4249,8 @@ export default function TeamDetail({ user, refreshUser }) {
         <UserDevicesModal
           userId={devicesForMember.id}
           userName={`${devicesForMember.first_name || ''} ${devicesForMember.last_name || ''}`.trim() || devicesForMember.email}
+          userUsername={devicesForMember.username}
+          userEmail={devicesForMember.email}
           onClose={() => setDevicesForMember(null)}
         />
       )}

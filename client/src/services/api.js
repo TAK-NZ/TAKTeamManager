@@ -599,6 +599,15 @@ export const cloudTakSessionsAPI = {
   // already.
   end: (sessionId) =>
     api.delete(`/device-management/me/cloudtak-sessions/${encodeURIComponent(sessionId)}`),
+  // An administrator's view of a MANAGED user's sessions (`userId` is the local `users.id`).
+  // Same answers as `list`/`end`, plus 403 when the target is not a Managed_User of the caller.
+  // The server reads the person's username from its own database; none is sent.
+  listForUser: (userId, { page = 0, limit = 10 } = {}) =>
+    api.get(`/device-management/users/${encodeURIComponent(userId)}/cloudtak-sessions`, { params: { page, limit } }),
+  endForUser: (userId, sessionId) =>
+    api.delete(
+      `/device-management/users/${encodeURIComponent(userId)}/cloudtak-sessions/${encodeURIComponent(sessionId)}`
+    ),
 }
 
 export const deviceManagementAPI = {
@@ -642,6 +651,25 @@ export const deviceManagementAPI = {
       { confirmation }
     ),
 
+  // Lost device (admin): signs a managed user out so a lost or stolen device cannot get back in.
+  // `confirmation` is the person's username, typed exactly. Optional: `clientUid` (the certificate of
+  // a non-CloudTAK device to revoke), `sessionId` (end one CloudTAK session instead of all) and
+  // `steps` (a subset of ['authentik', 'cloudtak', 'certificate'], to run again only what failed).
+  // Resolves 200 with { status: 'completed', userId, steps }; a 502 carries the same body with
+  // status 'incomplete' (read `error.response.data.steps` to see which step failed). 403 when the
+  // target is not a Managed_User of the caller, or revocation is disarmed; 409 for a CloudTAK
+  // certificate; 400 for a wrong confirmation or the caller's own account.
+  lostDevice: (userId, body) =>
+    api.post(`/device-management/users/${encodeURIComponent(userId)}/lost-device`, body),
+  // "I lost my phone": the signed-in person signs THEMSELVES out everywhere (TAK.NZ, TAK Team Manager,
+  // CloudTAK), and may revoke one of their own non-CloudTAK certificates. No user is named: the server
+  // acts on the caller. `confirmation` is the caller's own username, typed exactly. Optional: `clientUid`
+  // and `steps` (a subset of ['authentik', 'ttm', 'cloudtak', 'certificate'], to run only what failed while
+  // still signed in here). Resolves 200 with { status: 'completed', userId, steps }; a 502 carries the same
+  // body with status 'incomplete'. When `steps.ttm.status` is 'ok' the caller's cookie no longer works, so
+  // the page must send them to sign in. 403 when revocation is disarmed; 409 for a CloudTAK certificate;
+  // 400 for a wrong confirmation.
+  lostMyDevice: (body) => api.post('/device-management/me/lost-device', body),
   // Reachability probe used to decide whether to render the device surfaces.
   // Resolves { enabled: true, devices } when the feature is live, or
   // { enabled: false, devices: [] } when the server reports 404 (flag off).
