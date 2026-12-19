@@ -27,6 +27,7 @@ import { TEMPLATE_VARIABLE_HINTS, getVariableHints } from './templateVariableHin
 const KNOWN_KEYS = [
   'access_request_verification',
   'access_request_approved',
+  'access_request_approved_existing_account',
   'access_request_denied',
   'admin_notification_digest',
   'signup_pending_review',
@@ -81,12 +82,16 @@ describe('templateVariableHints Property 5: Variable hints never break editing (
 
 describe('templateVariableHints examples', () => {
   // Each known key returns its exact advisory list (Requirement 5.1).
-  it('each of the nine known keys returns exactly its mapped advisory list', () => {
+  it('each known key returns exactly its mapped advisory list', () => {
     expect(getVariableHints('access_request_verification')).toEqual([
       'first_name', 'verification_link', 'team_path', 'expiry_hours'
     ])
     expect(getVariableHints('access_request_approved')).toEqual([
-      'first_name', 'team_path', 'callsign', 'username', 'password_reset_url'
+      'first_name', 'team_path', 'callsign', 'username', 'password_reset_url', 'login_url'
+    ])
+    // No activation link is made for this one, so no password_reset_url
+    expect(getVariableHints('access_request_approved_existing_account')).toEqual([
+      'first_name', 'team_path', 'callsign', 'username', 'login_url'
     ])
     expect(getVariableHints('access_request_denied')).toEqual([
       'first_name', 'team_path', 'denial_reason'

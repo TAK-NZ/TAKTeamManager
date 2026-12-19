@@ -459,9 +459,61 @@ describe('EmailService', () => {
           resourceType: 'email',
           userId: 11,
           resourceId: 22,
-          details: expect.objectContaining({ templateKey: 'access_request_approved' })
+          // no activation link was made, so this is the existing-account email
+          details: expect.objectContaining({ templateKey: 'access_request_approved_existing_account' })
         })
       );
+    });
+
+    describe('which approval email a person gets', () => {
+      const templateKeyRead = () => {
+        const call = pool.query.mock.calls.find(([sql]) => String(sql).includes('FROM email_templates'));
+        return call ? call[1][0] : undefined;
+      };
+      const stubActivationLink = () => {
+        const authentikService = require('./authentik');
+        return jest.spyOn(authentikService, 'createActivationLink').mockResolvedValue({
+          link: 'https://account.example.test/flow?flow_token=t5',
+          windowExpiresAt: new Date('2030-01-08T00:00:00Z')
+        });
+      };
+
+      beforeEach(() => {
+        pool.query.mockResolvedValue({ rows: [{ subject_template: 'Approved', body_template: 'Body' }] });
+      });
+
+      it('a person with an activation link gets access_request_approved, which explains the steps', async () => {
+        const spy = stubActivationLink();
+        await service.sendApprovalEmail('user@example.com', { activationUserId: 'pk-42' });
+        expect(templateKeyRead()).toBe('access_request_approved');
+        spy.mockRestore();
+      });
+
+      it('a person who already has an account (no activation link) gets access_request_approved_existing_account', async () => {
+        const authentikService = require('./authentik');
+        const spy = jest.spyOn(authentikService, 'createActivationLink');
+        await service.sendApprovalEmail('user@example.com', { teamPath: 'FENZ' });
+        expect(templateKeyRead()).toBe('access_request_approved_existing_account');
+        // no link is made and no activation window is recorded for them
+        expect(spy).not.toHaveBeenCalled();
+        expect(pool.query.mock.calls.some(([sql]) => String(sql).includes('UPDATE users SET activation_expires_at'))).toBe(false);
+        spy.mockRestore();
+      });
+
+      it.each([undefined, null, '', 0])('chooses by whether a link was asked for: activationUserId %p is the existing-account email', async (activationUserId) => {
+        await service.sendApprovalEmail('user@example.com', { activationUserId });
+        expect(templateKeyRead()).toBe('access_request_approved_existing_account');
+      });
+
+      it('gives both emails the sign-in page as {{login_url}}, and the existing-account one a body with no activation link', async () => {
+        process.env.ACCOUNT_LOGIN_URL = 'https://login.example.test';
+        pool.query.mockResolvedValue({
+          rows: [{ subject_template: 'Approved', body_template: 'Sign in at {{login_url}} | link={{password_reset_url}}' }]
+        });
+        await service.sendApprovalEmail('user@example.com', {});
+        expect(mockSendMail.mock.calls[0][0].text).toMatch(/^Sign in at https:\/\/login\.example\.test \| link=/);
+        delete process.env.ACCOUNT_LOGIN_URL;
+      });
     });
   });
 

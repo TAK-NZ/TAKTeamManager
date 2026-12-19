@@ -13,6 +13,7 @@
 const { runner } = require('node-pg-migrate');
 const pool = require('../server/config/database');
 const migrateConfig = require('./migrate-config');
+const { APPROVED_BODY } = require('./welcomeEmailTemplates');
 
 // Runs all pending migrations (database/migrations/*) up to the latest,
 // using the same connection config already defined in migrate-config.js
@@ -124,6 +125,9 @@ async function initializeDatabase() {
     
     // Insert default email templates.
     //
+    // `access_request_approved`'s body is `APPROVED_BODY` from ./welcomeEmailTemplates (shared with the migration that
+    // upgrades existing databases): a trusted constant with no `$`, so it is safe inside the dollar-quoted literal.
+    //
     // NOTE: the access_request_verification and access_request_approved
     // body_template values below carry the STYLED HTML content that a former
     // migration (1786910000000_update-email-templates-styling.cjs) used to
@@ -151,17 +155,7 @@ If you did not make this request, you can safely ignore this email.$tpl$,
       'Email verification for new access requests'),
       
       ('access_request_approved', 'Your TAK Team Manager access request has been approved',
-      $tpl$Hi {{first_name}},
-
-Your request for an account has been approved.
-
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin: 16px 0;"><tr><td style="background-color: #f0f7ff; border-radius: 8px; border-left: 4px solid #348eda; padding: 16px 20px;"><b>Team:</b> {{team_path}}<br><b>Username:</b> <a href="#" style="color: #212124; text-decoration: none; cursor: default; pointer-events: none;">{{username}}</a><br><b>TAK Callsign:</b> <code>{{callsign}}</code></td></tr></table>
-
-Get started: <a href="{{password_reset_url}}">Set up your sign-in</a>. The link works once and for 24 hours; if it has expired, ask your team administrator for a new one.
-
-Login at: {{login_url}}
-
-If you have questions, contact your team administrator.$tpl$,
+      $tpl$${APPROVED_BODY}$tpl$,
       'Notification when access request is approved'),
       
       ('access_request_denied', 'Your TAK Team Manager access request has been denied',

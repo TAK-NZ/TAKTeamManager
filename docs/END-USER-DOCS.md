@@ -22,6 +22,13 @@ If your email's domain doesn't match any team, you'll be offered an "Organisatio
 
 If your link has expired, you'll see a "Link Expired" message with a link to start over.
 
+### Your first sign-in
+When your account is approved (or an administrator creates it for you) you get a welcome email with the team and username it is for, the address of the sign-in page, and a one-time link to set up your sign-in. The email lists the steps, which are the same ones you meet on screen. It takes a few minutes, so have your phone with you, and open the link only when you are ready: it works once and for 24 hours. If it has expired, or you were interrupted part way, ask your team administrator to resend it.
+1. **Choose a password.** At least 16 characters. A sentence or a few unrelated words works well, and there is no need for capitals, numbers or symbols. Very common or easily guessed passwords are not accepted.
+2. **Add a second step.** Choose a passkey (it uses your fingerprint, face or device PIN) or an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or Authy. Administrators use a passkey.
+3. **Save your recovery codes.** You are shown ten one-time codes. Keep them somewhere safe, such as a password manager. They let you sign in if you lose your phone.
+4. **Sign in.** You then go to the sign-in page and sign in with your password and your passkey, authenticator app or a recovery code.
+If you already have an account and are approved for another team, you get a shorter email that says to sign in as usual: there is nothing to set up again. If you lose every way of signing in, a team administrator can reset your MFA, which sends you the same email again with the same steps.
 ### Logging in
 
 Once your account is approved, log in by clicking the login button — you'll be redirected to your organisation's identity provider (Authentik) to sign in, then brought back to your Dashboard automatically. There's no separate password to manage inside TAK Team Manager itself.
