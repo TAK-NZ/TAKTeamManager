@@ -15,7 +15,10 @@ const {
   emailRequestAccessLimiter,
   availableTeamsLimiter,
   availableTeamsLimiterStore,
-  AVAILABLE_TEAMS_LIMITER_MAX
+  AVAILABLE_TEAMS_LIMITER_MAX,
+  lostDeviceSelfLimiter,
+  lostDeviceSelfLimiterStore,
+  LOST_DEVICE_SELF_LIMITER_MAX
 } = require('./rateLimiters');
 
 function buildApp(middleware) {
@@ -133,5 +136,48 @@ describe('availableTeamsLimiter (Requirement 7.1)', () => {
     }
 
     expect(sawNon200).toBe(false);
+  });
+});
+describe('lostDeviceSelfLimiter ("I lost my phone", keyed by the signed-in person)', () => {
+  const appFor = (userId) => {
+    const app = express();
+    app.set('trust proxy', true);
+    app.use((req, res, next) => {
+      req.user = userId === undefined ? undefined : { userId };
+      next();
+    });
+    app.post('/test', lostDeviceSelfLimiter, (req, res) => res.status(200).json({ ok: true }));
+    return app;
+  };
+  beforeEach(() => {
+    lostDeviceSelfLimiterStore.resetAll();
+  });
+
+  it('allows the budget, then answers 429 with the standard message, before the handler runs', async () => {
+    const app = appFor(42);
+    for (let i = 0; i < LOST_DEVICE_SELF_LIMITER_MAX; i += 1) {
+      expect((await request(app).post('/test')).status).toBe(200);
+    }
+    const res = await request(app).post('/test');
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: 'Too many attempts. Please try again later.' });
+  });
+
+  it('counts per PERSON: one person using their budget leaves another untouched, whatever the address', async () => {
+    const first = appFor(42);
+    for (let i = 0; i < LOST_DEVICE_SELF_LIMITER_MAX + 1; i += 1) {
+      await request(first).post('/test').set('X-Forwarded-For', '203.0.113.5');
+    }
+    expect((await request(first).post('/test').set('X-Forwarded-For', '203.0.113.6')).status).toBe(429);
+    expect((await request(appFor(43)).post('/test').set('X-Forwarded-For', '203.0.113.5')).status).toBe(200);
+  });
+
+  it('falls back to the address when there is no signed-in person, so it never throws', async () => {
+    expect((await request(appFor(undefined)).post('/test')).status).toBe(200);
+  });
+
+  it('has a budget well above real use and well below a flood', () => {
+    expect(LOST_DEVICE_SELF_LIMITER_MAX).toBeGreaterThanOrEqual(5);
+    expect(LOST_DEVICE_SELF_LIMITER_MAX).toBeLessThanOrEqual(20);
   });
 });

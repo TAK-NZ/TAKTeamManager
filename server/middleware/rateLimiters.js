@@ -300,6 +300,29 @@ const availableTeamsLimiter = rateLimit({
   store: availableTeamsLimiterStore
 });
 
+// ---------------------------------------------------------------------------
+// `POST /api/device-management/me/lost-device` ("I lost my phone"): each run
+// calls Authentik (a read plus a delete per session) and CloudTAK, so it is
+// limited per SIGNED-IN PERSON, not per IP: a person on a phone network or
+// behind a shared address must not use up a colleague's budget, and a stolen
+// cookie must not be able to hammer Authentik. Ten runs per 15 minutes is far
+// above any real use (a run ends the person's own cookie, so a second run
+// needs a new sign-in) and still bounds the Authentik traffic. In-memory, per
+// application task, like the limiters above.
+// ---------------------------------------------------------------------------
+const LOST_DEVICE_SELF_LIMITER_WINDOW_MS = 15 * 60 * 1000;
+const LOST_DEVICE_SELF_LIMITER_MAX = 10;
+const lostDeviceSelfLimiterStore = new MemoryStore();
+const lostDeviceSelfLimiter = rateLimit({
+  windowMs: LOST_DEVICE_SELF_LIMITER_WINDOW_MS,
+  max: LOST_DEVICE_SELF_LIMITER_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: lostDeviceSelfLimiterStore,
+  // Mounted after `authenticateToken`, so `req.user` is the person. Falls back to the IP only if it is somehow absent.
+  keyGenerator: (req) => (req.user && req.user.userId !== undefined ? `user:${req.user.userId}` : `ip:${req.ip}`),
+  message: { error: 'Too many attempts. Please try again later.' }
+});
 module.exports = {
   authLimiter,
   authCallbackFailureLimiter,
@@ -308,11 +331,13 @@ module.exports = {
   createEmailKeyedLimiter,
   emailRequestAccessLimiter,
   availableTeamsLimiter,
+  lostDeviceSelfLimiter,
   // Exposed for tests only, to reset in-memory counters between cases.
   authLimiterStore,
   authCallbackFailureStore,
   requestAccessLimiterStore,
   availableTeamsLimiterStore,
+  lostDeviceSelfLimiterStore,
   AUTH_LIMITER_WINDOW_MS,
   AUTH_LIMITER_MAX,
   AUTH_CALLBACK_FAILURE_WINDOW_MS,
@@ -320,5 +345,7 @@ module.exports = {
   REQUEST_ACCESS_LIMITER_WINDOW_MS,
   REQUEST_ACCESS_LIMITER_MAX,
   AVAILABLE_TEAMS_LIMITER_WINDOW_MS,
-  AVAILABLE_TEAMS_LIMITER_MAX
+  AVAILABLE_TEAMS_LIMITER_MAX,
+  LOST_DEVICE_SELF_LIMITER_WINDOW_MS,
+  LOST_DEVICE_SELF_LIMITER_MAX
 };

@@ -139,6 +139,8 @@ class CloudTakSessionService {
     return {
       id: String(item.id),
       created: String(item.created || ''),
+      // When it was last refreshed, or made if it never was. Absent from an older CloudTAK, so it may be ''
+      last_used: String(item.last_used || ''),
       ip: String(item.ip || ''),
       device_type: String(item.device_type || ''),
       browser: String(item.browser || ''),

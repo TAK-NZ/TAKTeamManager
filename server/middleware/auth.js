@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const pool = require('../config/database');
 const { getLogger } = require('./requestContext');
+const { isEndedByCutoff } = require('../utils/sessionCutoff');
 
 /**
  * Requirement 13.7: "IF a request to the App fails authorization (403) or
@@ -105,7 +106,7 @@ async function resolveUserFromRequest(req) {
     // Team_Owned_Device -- producing the self-enroll rejection. Resolve the
     // real users.id here via the shared authentik_user_id key.
     const usersRow = await pool.query(
-      'SELECT id FROM users WHERE authentik_user_id::text = $1::text',
+      'SELECT id, sessions_valid_after FROM users WHERE authentik_user_id::text = $1::text',
       [String(cachedUser.authentik_id)]
     );
     if (usersRow.rows.length === 0) {
@@ -115,6 +116,13 @@ async function resolveUserFromRequest(req) {
       return { user: null, reason: 'user_not_found' };
     }
     const localUserId = usersRow.rows[0].id;
+    // A per-person cut-off set when an administrator or the person ended all their sessions (Lost device), or on
+    // suspend and Reset MFA. A cookie issued at or before it is refused, so every device's `tak_session` stops working
+    // at once, whatever is left of its JWT_EXPIRES_IN. Reported as `token_revoked`: to the client it is the same
+    // thing as a logout elsewhere (401, back to the login page).
+    if (isEndedByCutoff(decoded.iat, usersRow.rows[0].sessions_valid_after)) {
+      return { user: null, reason: 'token_revoked' };
+    }
 
     return {
       user: {

@@ -567,6 +567,45 @@ describe('registry completeness: every required identifier is satisfiable', () =
  * the mapping and the role defaults that decide WHETHER those resolvers get
  * consulted at all.
  */
+describe('Lost device registry entries: "I lost my phone" (own) and an administrator\'s (managed)', () => {
+  const registry = { routes, roleDefaults };
+  const OWN = { 'POST /api/device-management/me/lost-device': 'device_mgmt:lost_device:own' };
+  const MANAGED = {
+    'POST /api/device-management/users/:userId/lost-device': 'device_mgmt:lost_device:managed',
+    'GET /api/device-management/users/:userId/cloudtak-sessions': 'cloudtak_sessions:read:managed',
+    'DELETE /api/device-management/users/:userId/cloudtak-sessions/:sessionId': 'cloudtak_sessions:end:managed'
+  };
+  it('maps each route to exactly its own identifier', () => {
+    for (const [routeKey, identifier] of Object.entries({ ...OWN, ...MANAGED })) {
+      expect(routes[routeKey]).toEqual([identifier]);
+    }
+  });
+  it('gives every signed-in person the self route, with no resolver involved: the subject is req.user alone', () => {
+    for (const [routeKey, identifier] of Object.entries(OWN)) {
+      expect(roleDefaults.authenticated_user).toContain(identifier);
+      expect(resolveAccess(routeKey, roleDefaults.authenticated_user, registry)).toBe(true);
+    }
+  });
+  it('keeps every administrator route OUT of the static grant, so the Managed_User resolver is always consulted', () => {
+    for (const [routeKey, identifier] of Object.entries(MANAGED)) {
+      expect(roleDefaults.authenticated_user).not.toContain(identifier);
+      expect(resolveAccess(routeKey, roleDefaults.authenticated_user, registry)).toBe(false);
+    }
+  });
+  it('lets the self grant open no administrator route, and an administrator grant open no self route', () => {
+    for (const managedRouteKey of Object.keys(MANAGED)) {
+      expect(resolveAccess(managedRouteKey, Object.values(OWN), registry)).toBe(false);
+    }
+    for (const ownRouteKey of Object.keys(OWN)) {
+      expect(resolveAccess(ownRouteKey, Object.values(MANAGED), registry)).toBe(false);
+    }
+  });
+  it('the self route has no user id in its path, so nothing in the URL can name another person', () => {
+    for (const routeKey of Object.keys(OWN)) {
+      expect(routeKey).not.toMatch(/:userId|:username|:id\b/);
+    }
+  });
+});
 describe('device-management registry entries (Requirements 6.2, 8.5, 9.3, 9.4)', () => {
   const registry = { routes, roleDefaults };
 

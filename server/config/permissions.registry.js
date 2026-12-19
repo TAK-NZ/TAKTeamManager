@@ -518,6 +518,17 @@ const routes = {
   'GET /api/device-management/users/:userId/devices': ['device_mgmt:read:managed'],
   'POST /api/device-management/me/devices/:clientUid/revoke': ['device_mgmt:revoke:own'],
   'POST /api/device-management/users/:userId/devices/:clientUid/revoke': ['device_mgmt:revoke:managed'],
+  // CloudTAK login sessions of a MANAGED user, and the Lost device action. Row-scoped like the
+  // `device_mgmt:*:managed` pair above, so none of the three is in `roleDefaults.authenticated_user`:
+  // a static grant would satisfy `resolveAccess` outright and every signed-in user could reach
+  // any user's sessions. The resolvers in server/middleware/authorize.js permit a
+  // Global_Manager, or an admin for whom the target `:userId` is a Managed_User.
+  'GET /api/device-management/users/:userId/cloudtak-sessions': ['cloudtak_sessions:read:managed'],
+  'DELETE /api/device-management/users/:userId/cloudtak-sessions/:sessionId': ['cloudtak_sessions:end:managed'],
+  'POST /api/device-management/users/:userId/lost-device': ['device_mgmt:lost_device:managed'],
+  // "I lost my phone": the caller signs THEMSELVES out. SELF-scoped like `/me/devices`: the subject is `req.user` alone
+  // and the body names no user, so a static grant in `roleDefaults.authenticated_user` cannot widen what a caller reaches.
+  'POST /api/device-management/me/lost-device': ['device_mgmt:lost_device:own'],
 
   // --- /api/bulk-import (server/routes/bulkImport.js) ---
   // Requirement 29 (CSV Bulk Import for Users and Teams, task 51.4).
@@ -664,6 +675,8 @@ const roleDefaults = {
     // and the routes take no username, the same reasoning as the two identifiers above.
     'cloudtak_sessions:read:own',
     'cloudtak_sessions:end:own',
+    // "I lost my phone": the subject is `req.user` alone (the route takes no user id), the same reasoning as above.
+    'device_mgmt:lost_device:own',
     // takserver-enrollment Criterion 3.5 (task 8.4): self-service
     // enrollment of the caller's OWN account, per
     // `POST /api/enrollment/me` above. Its subject is `req.user.userId`
