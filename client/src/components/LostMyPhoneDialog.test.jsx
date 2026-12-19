@@ -118,7 +118,12 @@ describe('LostMyPhoneDialog (mounted)', () => {
       expect(container.querySelector('select')).toBeNull()
       expect(container.querySelector('input[name="lost-device-scope"]')).toBeNull()
       expect(container.querySelectorAll('ol > li')).toHaveLength(2)
-      expect(container.textContent).toMatch(/then your CloudTAK login sessions/)
+      const step = container.querySelector('ol > li').textContent
+      expect(step).toMatch(/Sign out of everything\s*Includes this page/)
+      expect(step).toMatch(/You are signed in here now, so this ends that too/)
+      expect(step).toMatch(/every TAK\.NZ sign-in, every TAK Team Manager\s*session and your CloudTAK login sessions, on all your devices/)
+      // the vague wording it replaces
+      expect(container.textContent).not.toMatch(/Always done, first/)
     })
 
     it('offers to revoke only your non-CloudTAK, not-yet-revoked devices, and says why CloudTAK is missing', async () => {

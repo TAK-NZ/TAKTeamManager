@@ -160,9 +160,10 @@ export default function LostMyPhoneDialog({ targetUsername, devices, onClose, on
               </div>
 
               <ol className="space-y-3">
-                <StepBox number="1" title="Sign out everywhere" note="Always done, first">
+                <StepBox number="1" title="Sign out of everything" note="Includes this page">
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                    Ends every TAK.NZ sign-in, then every TAK Team Manager session, then your CloudTAK login sessions.
+                    You are signed in here now, so this ends that too: every TAK.NZ sign-in, every TAK Team Manager
+                    session and your CloudTAK login sessions, on all your devices.
                   </p>
                 </StepBox>
 
