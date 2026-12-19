@@ -824,7 +824,7 @@ export default function Downloads() {
                   { Logo: ApplePlatformLogo, label: 'iPhone and iPad' },
                   { Logo: AndroidPlatformLogo, label: 'Android' },
                 ]}
-                description="Our own app for phones and tablets. The download page has the Android install now and shows when the App Store version is ready."
+                description="Our own app for phones and tablets. The download page has the install links."
                 ctaLabel="Get the TAK.NZ app"
                 href={takAppUrl}
               />

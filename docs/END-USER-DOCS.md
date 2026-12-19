@@ -48,7 +48,7 @@ Most people only need the TAK.NZ app or CloudTAK. Both sign in with your TAK.NZ 
 ### Step 1: Download
 The Downloads page (`/downloads`) has two tiers.
 **Recommended — no enrollment needed**
-- **TAK.NZ app** (iOS and Android) — links to the app's download page. The Android app can be installed directly from there now; the App Store version is coming soon.
+- **TAK.NZ app** (iOS and Android) — links to the app's download page, where you install it.
 - **CloudTAK** — if your deployment offers it, a link to the web client. It runs in any browser and needs no install, on any operating system.
 **Advanced clients — enrollment required**
 - **Android** — ATAK, via TAK.gov.
