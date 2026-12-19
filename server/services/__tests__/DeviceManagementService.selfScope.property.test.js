@@ -70,8 +70,8 @@ function integerColumnEqualsParam(columnValue, param) {
  * Only the two statements this property exercises are recognised -- the
  * self-view's `WHERE user_id = $1` and `findDeviceRow`'s
  * `WHERE client_uid = $1` -- each answered by applying its own WHERE clause.
- * `ORDER BY issued_at DESC NULLS LAST, client_uid ASC` is applied when the
- * statement asks for it, so the returned list is the one the real query
+ * The list's `ORDER BY` (revoked last, connected first, last seen, issued, client UID)
+ * is applied when the statement asks for it, so the returned list is the one the real query
  * would produce.
  *
  * @param {object[]} rows - `tak_devices` rows (snake_case).
@@ -90,24 +90,25 @@ function installInMemoryDeviceTable(rows) {
     if (sql.includes('WHERE user_id = $1') || sql.includes('WHERE d.user_id = $1')) {
       const matched = rows.filter((row) => integerColumnEqualsParam(row.user_id, params[0]));
 
-      if (
-        sql.includes('ORDER BY issued_at DESC NULLS LAST, client_uid ASC') ||
-        sql.includes('ORDER BY d.issued_at DESC NULLS LAST, d.client_uid ASC')
-      ) {
-        matched.sort((left, right) => {
-          const leftIssued = left.issued_at === null ? null : left.issued_at.getTime();
-          const rightIssued = right.issued_at === null ? null : right.issued_at.getTime();
-
-          if (leftIssued !== rightIssued) {
-            if (leftIssued === null) return 1; // NULLS LAST
-            if (rightIssued === null) return -1;
-            return rightIssued - leftIssued; // DESC
-          }
-
-          return left.client_uid < right.client_uid ? -1 : 1; // ASC
-        });
+      if (sql.includes('ORDER BY d.revoked ASC, d.connected DESC, d.last_seen_at DESC NULLS LAST, d.issued_at DESC NULLS LAST, d.client_uid ASC')) {
+        // Timestamps DESC with NULLS LAST; a null on either side loses.
+        const descNullsLast = (left, right) => {
+          const l = left === null ? null : left.getTime();
+          const r = right === null ? null : right.getTime();
+          if (l === r) return 0;
+          if (l === null) return 1;
+          if (r === null) return -1;
+          return r - l;
+        };
+        matched.sort(
+          (left, right) =>
+            Number(left.revoked) - Number(right.revoked) ||
+            Number(right.connected) - Number(left.connected) ||
+            descNullsLast(left.last_seen_at, right.last_seen_at) ||
+            descNullsLast(left.issued_at, right.issued_at) ||
+            (left.client_uid < right.client_uid ? -1 : left.client_uid > right.client_uid ? 1 : 0)
+        );
       }
-
       return { rows: matched.map((row) => ({ ...row })) };
     }
 

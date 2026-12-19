@@ -703,6 +703,27 @@ describe('callsign mismatch on the Device wire shape', () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════
+// The My Devices order: revoked last, connected first, most recently seen,
+// newest certificate, then client UID so the order is stable between requests.
+// ══════════════════════════════════════════════════════════════════════════
+describe('DeviceManagementService.listOwnDevices order', () => {
+  it('asks the database for revoked-last, connected-first, last seen, issued, client uid', async () => {
+    mockDb({ devices: [deviceRow({ user_id: 1 })] });
+    await DeviceManagementService.listOwnDevices(1);
+    const [sql] = deviceQueries()[0];
+    const orderBy = sql.slice(sql.indexOf('ORDER BY')).replace(/\s+/g, ' ').trim();
+    expect(orderBy).toBe(
+      'ORDER BY d.revoked ASC, d.connected DESC, d.last_seen_at DESC NULLS LAST, d.issued_at DESC NULLS LAST, d.client_uid ASC'
+    );
+  });
+  it('serves a manager the same order, because it reuses the self-view query', async () => {
+    mockDb({ devices: [deviceRow({ user_id: 5 })], managedPairs: [[9, 5]] });
+    await DeviceManagementService.listManagedUserDevices({ userId: 9 }, 5);
+    const sqls = deviceQueries().map(([sql]) => sql);
+    expect(sqls.some((sql) => sql.includes('ORDER BY d.revoked ASC, d.connected DESC'))).toBe(true);
+  });
+});
+// ══════════════════════════════════════════════════════════════════════════
 // Requirements 17.8, 21.9: visibility has EXACTLY ONE mechanism -- the
 // presence of the Device_Table row.
 //

@@ -14,6 +14,7 @@
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
 ### Unreleased
+- :rocket: My Devices (and a manager's view of a user's devices) is ordered so that devices connected now come first, then the most recently seen, with revoked devices last. It was ordered by certificate issue date alone, which put re-enrolled devices on top and looked random. Ties fall back to the newest certificate, then the client UID, so the order is stable between requests. The order is in the server query (`OWN_DEVICES_ORDER_BY`), so the Dashboard table, the phone cards and the user-details view agree
 - :rocket: The TAK.NZ app tile on Downloads says "iPhone and iPad" without the "(App Store coming soon)" note
 - :rocket: CDK: `app.cloudtakSessionsEnabled` is now `true` in both `cdk.json` profiles, so a deploy wires CloudTAK login sessions without a context override. CloudTAK must have been deployed with `cloudtak.sessionManagerEnabled` (its default) first, or the stack fails on the missing export; `--context cloudtakSessionsEnabled=false` leaves it out for a stack without CloudTAK. `CLOUDTAK_URL` still comes from the S3 config file
 - :pencil2: `docs/PARAMETERS.md` follows

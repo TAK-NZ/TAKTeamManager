@@ -80,6 +80,16 @@ const DEVICE_COLUMNS =
   'client_uid, user_id, cert_id, issued_at, expires_at, last_seen_at, revoked, connected';
 
 /**
+ * The order of the Dashboard "My Devices" list and of a manager's view of a user's
+ * devices. Revoked devices go last, then devices connected now, then the most
+ * recently seen, then the newest certificate; the client UID breaks the remaining
+ * ties so the order is stable between requests. It uses only columns the row
+ * already carries, and none of them is a filter: visibility stays row presence.
+ */
+const OWN_DEVICES_ORDER_BY =
+  'd.revoked ASC, d.connected DESC, d.last_seen_at DESC NULLS LAST, d.issued_at DESC NULLS LAST, d.client_uid ASC';
+
+/**
  * The same columns as `DEVICE_COLUMNS`, qualified with the `d` alias for the
  * self/managed list query, which joins `tak_devices d` to `users`/`user_cache`
  * to reach the assigned callsign. Kept derived from the one list so the two can
@@ -196,7 +206,7 @@ class DeviceManagementService {
          JOIN users u ON u.id = d.user_id
          LEFT JOIN user_cache uc ON uc.authentik_id = u.authentik_user_id::text
         WHERE d.user_id = $1
-        ORDER BY d.issued_at DESC NULLS LAST, d.client_uid ASC`,
+        ORDER BY ${OWN_DEVICES_ORDER_BY}`,
       [userId]
     );
 
