@@ -370,11 +370,12 @@ describe('Downloads_Page tiers', () => {
       expect(cloudTile.textContent).toContain('map.example.nz')
     })
 
-    it('says no enrollment is needed, and says the iOS App Store version is coming soon', async () => {
+    it('says no enrollment is needed, and names iPhone and iPad without an App Store note', async () => {
       await mountDownloads({ cloudtak_url: CLOUDTAK_URL, tak_app_url: TAK_APP_URL })
 
       expect(container.textContent).toContain('No enrollment is needed')
-      expect(getTile('TAK.NZ app').textContent).toContain('App Store coming soon')
+      expect(getTile('TAK.NZ app').textContent).toContain('iPhone and iPad')
+      expect(getTile('TAK.NZ app').textContent).not.toContain('coming soon')
     })
 
     it('renders only the CloudTAK tile when tak_app_url is null, and only the TAK.NZ app tile when cloudtak_url is null', async () => {
