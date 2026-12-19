@@ -64,7 +64,8 @@ export function applyContextOverrides(
     app: {
       ...baseConfig.app,
       deviceManagementEnabled: contextBoolean(app, 'deviceManagementEnabled', baseConfig.app.deviceManagementEnabled),
-      offlineMapsEnabled: contextBoolean(app, 'offlineMapsEnabled', baseConfig.app.offlineMapsEnabled)
+      offlineMapsEnabled: contextBoolean(app, 'offlineMapsEnabled', baseConfig.app.offlineMapsEnabled),
+      cloudtakSessionsEnabled: contextBoolean(app, 'cloudtakSessionsEnabled', baseConfig.app.cloudtakSessionsEnabled ?? false)
     },
     general: {
       ...baseConfig.general,

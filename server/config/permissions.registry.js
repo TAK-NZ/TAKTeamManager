@@ -510,6 +510,11 @@ const routes = {
   // `device_mgmt:read:own` — the same reasoning that makes that identifier a
   // static grant in `roleDefaults.authenticated_user` applies unchanged.
   'GET /api/device-management/me/callsign-status': ['device_mgmt:read:own'],
+  // CloudTAK login sessions of the caller (`CLOUDTAK_SESSIONS_ENABLED`). SELF-scoped like
+  // `/me/devices`: the subject is `req.user.username` and the routes accept no username,
+  // so a static grant in `roleDefaults.authenticated_user` cannot widen what a caller reaches.
+  'GET /api/device-management/me/cloudtak-sessions': ['cloudtak_sessions:read:own'],
+  'DELETE /api/device-management/me/cloudtak-sessions/:sessionId': ['cloudtak_sessions:end:own'],
   'GET /api/device-management/users/:userId/devices': ['device_mgmt:read:managed'],
   'POST /api/device-management/me/devices/:clientUid/revoke': ['device_mgmt:revoke:own'],
   'POST /api/device-management/users/:userId/devices/:clientUid/revoke': ['device_mgmt:revoke:managed'],
@@ -655,6 +660,10 @@ const roleDefaults = {
     // their row-scoped resolvers are always consulted.
     'device_mgmt:read:own',
     'device_mgmt:revoke:own',
+    // The caller's own CloudTAK login sessions: the subject is `req.user.username` alone
+    // and the routes take no username, the same reasoning as the two identifiers above.
+    'cloudtak_sessions:read:own',
+    'cloudtak_sessions:end:own',
     // takserver-enrollment Criterion 3.5 (task 8.4): self-service
     // enrollment of the caller's OWN account, per
     // `POST /api/enrollment/me` above. Its subject is `req.user.userId`

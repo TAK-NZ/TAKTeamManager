@@ -585,6 +585,22 @@ export const settingsAPI = {
 // "feature intentionally off" (hide the surface silently) apart from
 // "something broke" (surface an error) -- collapsing both into a falsy result
 // would silently hide the device UI whenever the backend hiccups.
+// The caller's own CloudTAK login sessions (My Devices, under the CloudTAK row). Both routes are
+// self-scoped: the server uses the signed-in user's name, so no name is sent. A 404 means the
+// feature is off (`CLOUDTAK_SESSIONS_ENABLED`) and the client draws no folder; a 502 means
+// CloudTAK could not be reached.
+export const cloudTakSessionsAPI = {
+  // Resolves 200 with { total, page, limit, sessions: [{ id, created, ip, device_type, browser,
+  // os, user_agent, active, push }] }, newest first.
+  list: ({ page = 0, limit = 10 } = {}) =>
+    api.get('/device-management/me/cloudtak-sessions', { params: { page, limit } }),
+
+  // Ends one session: that app or browser has to sign in to CloudTAK again. 404 when it ended
+  // already.
+  end: (sessionId) =>
+    api.delete(`/device-management/me/cloudtak-sessions/${encodeURIComponent(sessionId)}`),
+}
+
 export const deviceManagementAPI = {
   // Resolves 200 with { devices: [...] }; each device carries
   // { clientUid, issuedAt, expiresAt, lastSeenAt } where a null `lastSeenAt`

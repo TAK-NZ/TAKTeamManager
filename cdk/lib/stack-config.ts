@@ -65,6 +65,14 @@ export interface ContextEnvironmentConfig {
      * OFFLINE_MAPS_ENABLED flag still lives in the Part-2 S3 config file.)
      */
     offlineMapsEnabled: boolean;
+    /**
+     * When true, the stack imports CloudTAK's session manager token secret (CloudTAK exports it as
+     * `TAK-<stack>-CloudTAK-SessionManagerTokenSecretArn` when its `cloudtak.sessionManagerEnabled` is on) and
+     * injects it as CLOUDTAK_SESSIONS_TOKEN with CLOUDTAK_SESSIONS_ENABLED=true, so My Devices can list and end the
+     * caller's CloudTAK login sessions. CloudTAK's stack must be deployed with the export first, or this stack's
+     * deploy fails on the missing export. CLOUDTAK_URL still comes from the Part-2 S3 config file. Unset means off.
+     */
+    cloudtakSessionsEnabled?: boolean;
   };
 
   general: {

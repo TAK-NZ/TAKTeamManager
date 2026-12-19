@@ -55,6 +55,9 @@ export interface AppServiceProps {
   takKeystorePassSecret?: secretsmanager.ISecret;
   /** Temporary (Demo only): keep the default passphrase of an old TAK Server PKI instead of the secret. */
   takLegacyKeystorePass?: boolean;
+  // --- Optional: CloudTAK login sessions (CloudTAK's session manager token) ---
+  /** CloudTAK's SESSION_MANAGER_TOKEN: injected as CLOUDTAK_SESSIONS_TOKEN, with CLOUDTAK_SESSIONS_ENABLED=true. */
+  cloudtakSessionsToken?: secretsmanager.ISecret;
 
   // --- Optional: offline maps (base-infra map-downloads bucket) ---
   offlineMapsEnabled: boolean;
@@ -239,6 +242,12 @@ export class AppService extends Construct {
         secrets.AUTHENTIK_ENROLLMENT_ADMIN_TOKEN = ecs.Secret.fromSecretsManager(props.authentikAdminTokenSecret);
       }
     }
+    // CloudTAK login sessions: the flag and the token travel together, so the feature is on only when
+    // the token is there. CLOUDTAK_URL (where to call) comes from the Part-2 S3 config file.
+    if (props.cloudtakSessionsToken) {
+      environment.CLOUDTAK_SESSIONS_ENABLED = 'true';
+      secrets.CLOUDTAK_SESSIONS_TOKEN = ecs.Secret.fromSecretsManager(props.cloudtakSessionsToken);
+    }
 
     // The execution role must be able to READ every injected secret + decrypt
     // them at container start.
@@ -247,6 +256,9 @@ export class AppService extends Construct {
     props.credentialEncryptionKey.grantRead(executionRole);
     props.authentikTeamManagerTokenSecret.grantRead(executionRole);
     props.oidcClientSecret.grantRead(executionRole);
+    if (props.cloudtakSessionsToken) {
+      props.cloudtakSessionsToken.grantRead(executionRole);
+    }
     if (props.deviceManagementEnabled && props.authentikAdminTokenSecret) {
       props.authentikAdminTokenSecret.grantRead(executionRole);
     }

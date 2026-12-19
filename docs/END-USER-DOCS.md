@@ -37,7 +37,8 @@ After logging in, your Dashboard is home base. It shows:
 - **Get connected** — shown while you have no enrolled devices: buttons for the TAK.NZ app and CloudTAK, which sign in with your TAK.NZ account and need no enrollment, and a link to the advanced clients.
 - **My Devices** *(if device management is enabled for your deployment)* — every TAK client you've connected with, with its name, type, when it was last seen, and its status. That includes the advanced clients you've enrolled (ATAK, TAK Aware, TAKX) and any CloudTAK connection. You can:
   - Click **Enroll Advanced Client** to enroll a new one (see "Enrolling a Device" below).
-  - **Revoke** a device you no longer use, right from this card.
+  - **Revoke** a device you no longer use, right from this card. A CloudTAK certificate has no Revoke: CloudTAK gets a new one the next time you sign in, so revoking it would change nothing.
+  - Open **Login sessions** under your CloudTAK certificate *(if your deployment has it)* to see every app and browser your TAK.NZ account is signed in to in CloudTAK. Each one says what it is (Android app, iOS app, web browser or script), the platform, when it signed in and from which address, and whether it is connected now. Click the bin on a session to **end** it: that app or browser is signed out of CloudTAK and has to sign in again. Your TAK.NZ account and your other sessions are not affected. This is what to use for a lost phone or a browser you left signed in.
   - If one of your devices' certificates is expiring soon or has already expired, a banner appears above the list linking you to **Renew now** — see "Certificate Renewal" below.
   - If a device is currently connected using a callsign that doesn't match the one assigned to you, it's flagged with an amber warning showing the callsign it connected with — see "Keeping Your Callsign Correct" below.
 - **My Channels** — a searchable, expandable folder tree of every TAK channel you have access to, each one marked Read, Write, or Read-Write.
@@ -69,6 +70,7 @@ A countdown shows how long you have before the code expires. Your enrolled devic
 As your device's certificate approaches expiry, you'll get an email reminder — the first one about 30 days out, with further reminders as the date gets closer if you haven't renewed yet. The email tells you which device it's about and when its certificate expires. To renew, go to the Enrollment page and generate a new enrollment the same way you did the first time — this issues a new certificate and automatically retires the one it replaces (as long as you only have one live device certificate at the time; with more than one, retire the old one yourself via Revoke).
 
 If a device stopped being used a while ago and you don't need it anymore, don't bother renewing it — revoke its certificate instead, either from your Dashboard's "My Devices" card or from the Tasks page (see below).
+CloudTAK certificates are not part of this: CloudTAK replaces its own certificate when you sign in, so you will never be asked to renew one.
 
 For a team-owned device (one that belongs to the team rather than to any one person), the same kind of reminder email goes to the team's admins instead of to any individual, escalating to admins further up the organisation's hierarchy the closer the certificate gets to expiring.
 

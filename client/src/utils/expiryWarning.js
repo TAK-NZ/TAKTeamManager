@@ -310,6 +310,23 @@ export function classifyExpiry(
  */
 export function filterDevicesNeedingRenewal(deviceList) {
   return (deviceList || []).filter(
-    (device) => classifyExpiry(device.expiresAt, getExpiryWarningDays(), Date.now()) !== EXPIRY_STATES.NONE
+    (device) =>
+      !isSelfRenewingDevice(device) &&
+      classifyExpiry(device.expiresAt, getExpiryWarningDays(), Date.now()) !== EXPIRY_STATES.NONE
   )
+}
+
+/**
+ * A CloudTAK certificate renews itself: CloudTAK enrols a new one at the next login once the
+ * old one is within 7 days of expiry. Nothing the person can do on the Enrollment page renews
+ * it, so it is never warned about, listed as needing renewal, or counted as a task.
+ *
+ * Read off the `clientType` the server derives from the client UID, the same field the device
+ * list uses for its icon.
+ *
+ * @param {{clientType?: string}|null|undefined} device
+ * @returns {boolean}
+ */
+export function isSelfRenewingDevice(device) {
+  return Boolean(device) && device.clientType === 'cloudtak'
 }

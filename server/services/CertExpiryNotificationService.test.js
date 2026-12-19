@@ -99,6 +99,32 @@ describe('CertExpiryNotificationService.findEligibleCandidates', () => {
     expect(sql).toContain("u.account_status = 'active'");
   });
 
+  // CloudTAK enrols a new certificate itself at the next login once the old one is within 7
+  // days of expiry, so a warning to renew it sends the person to a page that cannot do it.
+  it.each(['chris@example.test (Web)', 'chris@example.test (ETL)', 'ANDROID-CloudTAK-chris@example.test'])(
+    'leaves the CloudTAK certificate %s out of every tier',
+    async (uid) => {
+      const due = { expires_at: new Date(NOW.getTime() + 30 * 86400000) };
+      mockQuerySequence({
+        candidates: [
+          candidateRow({ ...due, client_uid: uid, cert_id: 1 }),
+          candidateRow({ ...due, client_uid: 'ANDROID-63040a40563b5fab', cert_id: 2 })
+        ]
+      });
+      const { toEmail, toMarkResolvedOnly } = await CertExpiryNotificationService.findEligibleCandidates(NOW);
+      // Anti-vacuity: the native certificate beside it IS due, so the filter removed one row, not all
+      expect(toEmail.map((entry) => entry.clientUid)).toEqual(['ANDROID-63040a40563b5fab']);
+      expect(toMarkResolvedOnly).toHaveLength(0);
+    }
+  );
+  it('does not even look up resolved tiers when only CloudTAK certificates are candidates', async () => {
+    mockQuerySequence({
+      candidates: [candidateRow({ client_uid: 'chris@example.test (Web)' })]
+    });
+    const result = await CertExpiryNotificationService.findEligibleCandidates(NOW);
+    expect(result).toEqual({ toEmail: [], toMarkResolvedOnly: [] });
+    expect(pool.query).toHaveBeenCalledTimes(1);
+  });
   it('is DUE exactly on the threshold boundary (daysLeft === thresholdDays)', async () => {
     // 30 days out exactly matches TIER1's default 30-day threshold.
     const row = candidateRow({ expires_at: new Date(NOW.getTime() + 30 * 86400000) });

@@ -15,7 +15,7 @@ import {
   revokeActionLabel
 } from '../components/DeviceListRow.jsx'
 import { labelForClientType } from '../components/DeviceTypeIcon.jsx'
-import { usersAPI, channelsAPI, requestsAPI, configAPI, deviceManagementAPI, adminAPI, devicesAPI } from '../services/api'
+import { usersAPI, channelsAPI, requestsAPI, configAPI, deviceManagementAPI, adminAPI, devicesAPI, cloudTakSessionsAPI } from '../services/api'
 import { formatDateTime } from '../utils/dateFormat'
 import { DEFAULT_EXPIRY_WARNING_DAYS, setExpiryWarningDays } from '../utils/expiryWarning'
 
@@ -50,6 +50,13 @@ vi.mock('../services/api', () => ({
   // of a missing export from a mocked ES module is a load-time failure, so it
   // is present.
   teamsAPI: {},
+  // The CloudTAK login sessions folder under a CloudTAK row. Plain functions rather than vi.fn(),
+  // so vi.clearAllMocks() cannot wipe the default: the feature is OFF (the 404 the server answers
+  // when CLOUDTAK_SESSIONS_ENABLED is not 'true'), so no folder is drawn unless a test turns it on.
+  cloudTakSessionsAPI: {
+    list: () => Promise.reject({ response: { status: 404 } }),
+    end: () => Promise.reject({ response: { status: 404 } })
+  },
   // Dashboard.jsx's pending-tasks stat additionally calls
   // adminAPI.getOrgInterest for a Global_Manager user (bugfix:
   // pending-requests-badge). USER below carries no is_global_manager flag
@@ -854,6 +861,51 @@ describe('Dashboard "My Devices" card', () => {
     expect(renewBannerText()).not.toBeNull()
   })
 
+  // A CloudTAK certificate renews itself at the next login, so the banner (whose link goes to the
+  // Enrollment page, which cannot renew it) must not mention it.
+  it('renders no renew banner when the only expiring certificate is CloudTAK\'s', async () => {
+    const cloudTak = { ...IMMINENT_DEVICE, clientUid: 'chris@example.test (Web)', clientType: 'cloudtak' }
+    deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [cloudTak] })
+    await mount()
+    expect(rowFor(cloudTak.clientUid)).toBeDefined()
+    expect(renewBannerText()).toBeNull()
+  })
+  it('still renders the renew banner for a native certificate beside an expiring CloudTAK one', async () => {
+    const cloudTak = { ...IMMINENT_DEVICE, clientUid: 'chris@example.test (Web)', clientType: 'cloudtak' }
+    deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [cloudTak, IMMINENT_DEVICE] })
+    await mount()
+    expect(renewBannerText()).not.toBeNull()
+  })
+  describe('CloudTAK login sessions', () => {
+    const CLOUDTAK_DEVICE = { ...SEEN_DEVICE, clientUid: 'chris@example.test (Web)', clientType: 'cloudtak' }
+    const originalList = cloudTakSessionsAPI.list
+    afterEach(() => {
+      cloudTakSessionsAPI.list = originalList
+    })
+    it('draws a Login sessions folder on the CloudTAK row of My Devices when the feature is on', async () => {
+      cloudTakSessionsAPI.list = vi.fn().mockResolvedValue({
+        data: { total: 2, page: 0, limit: 10, sessions: [
+          { id: 'a', created: '2026-12-19T09:03:00.000Z', ip: '203.0.113.5', device_type: '', browser: 'Chrome 158.0.0.0', os: 'Windows 10', user_agent: 'Mozilla/5.0 Chrome/158', active: true, push: false },
+          { id: 'b', created: '2026-12-18T09:03:00.000Z', ip: '203.0.113.6', device_type: '', browser: 'curl 8.5.0', os: 'Unknown', user_agent: 'curl/8.5.0', active: false, push: false }
+        ] }
+      })
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [CLOUDTAK_DEVICE, SEEN_DEVICE] })
+      await mount()
+      const toggle = Array.from(rowFor(CLOUDTAK_DEVICE.clientUid).querySelectorAll('button')).find((b) => b.hasAttribute('aria-expanded'))
+      expect(toggle).toBeDefined()
+      expect(toggle.textContent.trim()).toBe('Login sessions (2)')
+      // asked once, for the CloudTAK row only
+      expect(cloudTakSessionsAPI.list).toHaveBeenCalledTimes(1)
+      // and the CloudTAK certificate has no revoke
+      expect(rowFor(CLOUDTAK_DEVICE.clientUid).querySelector('button[aria-label^="Revoke device"]')).toBeNull()
+      expect(rowFor(SEEN_DEVICE.clientUid).querySelector('button[aria-label^="Revoke device"]')).not.toBeNull()
+    })
+    it('draws no folder when the feature is off', async () => {
+      deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [CLOUDTAK_DEVICE] })
+      await mount()
+      expect(devicesCard().querySelector('button[aria-expanded]')).toBeNull()
+    })
+  })
   it('renders exactly one banner even when MULTIPLE devices are due, never one per device', async () => {
     deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [IMMINENT_DEVICE, EXPIRED_DEVICE] })
 
@@ -1433,8 +1485,9 @@ describe('the Dashboard card and the admin modal render the same row markup (Req
   const describeSurface = (scope) => ({
     columns: Array.from(scope.querySelectorAll('thead th')).map((th) => th.textContent.trim()),
     rows: Array.from(scope.querySelectorAll('tbody tr')).map((tr) => {
+      // A CloudTAK certificate has no revoke button, so its row has none to describe
       const button = tr.querySelector('button')
-      const wrapper = button.parentElement
+      const wrapper = button ? button.parentElement : null
       const cells = tr.querySelectorAll('td')
       const certCell = cells[CERT_CELL]
       // The Expires line is the cell's SECOND child div (Issued is first),
@@ -1442,12 +1495,12 @@ describe('the Dashboard card and the admin modal render the same row markup (Req
       const expiresLine = certCell.children[1]
       return {
         typeLabel: tr.querySelector('[role="img"]').getAttribute('aria-label'),
-        revokeLabel: button.getAttribute('aria-label'),
-        revokeDisabled: button.disabled,
-        tooltip: wrapper.querySelector('span[aria-hidden="true"]').textContent.trim(),
+        revokeLabel: button ? button.getAttribute('aria-label') : null,
+        revokeDisabled: button ? button.disabled : null,
+        tooltip: wrapper ? wrapper.querySelector('span[aria-hidden="true"]').textContent.trim() : null,
         tooltipOnFocus: wrapper
-          .querySelector('span[aria-hidden="true"]')
-          .className.includes('group-focus-within:opacity-100'),
+          ? wrapper.querySelector('span[aria-hidden="true"]').className.includes('group-focus-within:opacity-100')
+          : null,
         // Requirement 20.9 / 21.3: what assistive technology would announce,
         // with the decorative dot and glyph removed.
         lastSeen: accessibleTextOf(cells[LAST_SEEN_CELL]),
@@ -1477,10 +1530,17 @@ describe('the Dashboard card and the admin modal render the same row markup (Req
     expect(card.rows).toHaveLength(DEVICES.length)
     expect(card.rows.filter((row) => row.revokeDisabled)).toHaveLength(1)
     card.rows.forEach((row, index) => {
-      expect(row.revokeLabel).toBe(revokeActionLabel(DEVICES[index].clientUid))
       expect(row.typeLabel).toBe(labelForClientType(DEVICES[index].clientType))
+      if (DEVICES[index].clientType === 'cloudtak') {
+        // A CloudTAK certificate is not revoked from here; ending its login sessions is
+        expect(row.revokeLabel).toBeNull()
+        return
+      }
+      expect(row.revokeLabel).toBe(revokeActionLabel(DEVICES[index].clientUid))
       expect(row.tooltipOnFocus).toBe(true)
     })
+    // Anti-vacuity: the fixture does include a CloudTAK device, so the branch above ran
+    expect(DEVICES.some((device) => device.clientType === 'cloudtak')).toBe(true)
 
     // Requirements 20.9, 21.8: nor is it vacuous for the state markers. Each
     // is located by its own device rather than by counting rows, so the

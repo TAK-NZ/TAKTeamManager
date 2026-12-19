@@ -1,7 +1,13 @@
+import { useState, useId } from 'react'
 import { TrashIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import DeviceTypeIcon from './DeviceTypeIcon'
 import FormattedDate, { DATE_PRECISION, TOOLTIP_SIDES } from './FormattedDate'
-import { EXPIRY_STATES, classifyExpiry, getExpiryWarningDays } from '../utils/expiryWarning'
+import { EXPIRY_STATES, classifyExpiry, getExpiryWarningDays, isSelfRenewingDevice } from '../utils/expiryWarning'
+import {
+  hasSessionsFolder,
+  CloudTakSessionsToggle,
+  CloudTakSessionsPanel
+} from './CloudTakSessions'
 
 /**
  * Requirement 16.6: the ONE definition of a device-list row.
@@ -201,9 +207,13 @@ function computeDeviceRowState(device) {
   // Without this, a revoked-but-still-flagged row showed as connected on the
   // Dashboard while being excluded from the Enrollment page's active count.
   const isConnected = Boolean(device.connected) && !isRevoked
-  const expiryMarker = EXPIRY_MARKERS[
-    classifyExpiry(device.expiresAt, getExpiryWarningDays(), Date.now())
-  ]
+  // A CloudTAK certificate renews itself at the next login, so it is never flagged as expiring
+  const expiryMarker = isSelfRenewingDevice(device)
+    ? undefined
+    : EXPIRY_MARKERS[classifyExpiry(device.expiresAt, getExpiryWarningDays(), Date.now())]
+  // A CloudTAK certificate is not revoked: CloudTAK enrols a new one at the next login. What
+  // signs a browser or app out of CloudTAK is ending its login session (see CloudTakSessions).
+  const canRevoke = !isSelfRenewingDevice(device)
   // Callsign-mismatch detection: the flag is computed server-side
   // (DeviceManagementService.mapDevice, via the shared isCallsignAcceptable
   // rule, scoped to an open, recently-seen mismatch episode -- matching the
@@ -214,7 +224,7 @@ function computeDeviceRowState(device) {
   const callsignMismatch = Boolean(device.callsignMismatch)
   const observedCallsign = device.observedCallsign ?? null
 
-  return { isRevoked, tooltip, isConnected, expiryMarker, callsignMismatch, observedCallsign }
+  return { isRevoked, tooltip, isConnected, expiryMarker, callsignMismatch, observedCallsign, canRevoke }
 }
 
 /**
@@ -425,16 +435,30 @@ function DateLineLabel({ children }) {
  *   which owns the REVOKE type-in confirmation.
  * @param {boolean} [props.compact] tighter horizontal padding, for the modal.
  */
-export default function DeviceListRow({ device, onRevoke, compact = false }) {
+export default function DeviceListRow({ device, onRevoke, compact = false, sessions }) {
   const padding = compact ? 'px-4 py-4' : 'px-6 py-4'
+  // The CloudTAK login sessions folder under a CloudTAK row. `sessions` is the state from
+  // `useCloudTakSessions`, held by the caller so the table and the phone cards (both in the DOM,
+  // one hidden) share ONE request. Only the signed-in user's OWN My Devices card passes it: the
+  // sessions route is self-scoped, so another person's row (the user-details modal) must never
+  // draw it.
+  const hasFolder = Boolean(sessions) && hasSessionsFolder(sessions)
+  const [folderOpen, setFolderOpen] = useState(false)
+  const panelId = `cloudtak-sessions-${useId()}`
   // Requirements 20.1, 20.9, 21.2-21.5: see `computeDeviceRowState`'s own
   // doc comment -- this is the exact classification this row always
   // computed inline, now shared verbatim with `DeviceListCard` below.
-  const { isRevoked, tooltip, isConnected, expiryMarker, callsignMismatch, observedCallsign } =
+  const { isRevoked, tooltip, isConnected, expiryMarker, callsignMismatch, observedCallsign, canRevoke } =
     computeDeviceRowState(device)
 
   return (
-    <tr>
+    <>
+    {/* The whole row opens the folder, as every folder row in this app does; the toggle inside
+        it is the keyboard and screen-reader way in. */}
+    <tr
+      className={hasFolder ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50' : undefined}
+      onClick={hasFolder ? () => setFolderOpen((open) => !open) : undefined}
+    >
       <td className={`${padding} whitespace-nowrap text-sm`}>
         <DeviceTypeIcon clientType={device.clientType} />
       </td>
@@ -449,6 +473,14 @@ export default function DeviceListRow({ device, onRevoke, compact = false }) {
           callsignMismatch={callsignMismatch}
           observedCallsign={observedCallsign}
         />
+        {hasFolder && (
+          <CloudTakSessionsToggle
+            state={sessions}
+            expanded={folderOpen}
+            onToggle={() => setFolderOpen((open) => !open)}
+            panelId={panelId}
+          />
+        )}
       </td>
       {/* The merged Certificate column: Issued on the first line, Expires on
           the second, each labelled so the shared "Certificate" header does
@@ -549,6 +581,7 @@ export default function DeviceListRow({ device, onRevoke, compact = false }) {
             destructive actions. Shared between this desktop row and
             the mobile DeviceListCard below, so both surfaces get the
             larger target. */}
+        {canRevoke ? (
         <span className="relative group inline-flex">
           <button
             type="button"
@@ -574,8 +607,20 @@ export default function DeviceListRow({ device, onRevoke, compact = false }) {
             {tooltip}
           </span>
         </span>
+        ) : (
+          // A CloudTAK certificate has no revoke: its login sessions are ended from the folder
+          <span className="sr-only">No actions for a CloudTAK certificate</span>
+        )}
       </td>
     </tr>
+    {hasFolder && folderOpen && (
+      <tr>
+        <td colSpan={DEVICE_LIST_COLUMNS.length} className={`${padding} pt-0 bg-white dark:bg-gray-800`}>
+          <CloudTakSessionsPanel state={sessions} id={panelId} />
+        </td>
+      </tr>
+    )}
+    </>
   )
 }
 
@@ -605,9 +650,13 @@ export default function DeviceListRow({ device, onRevoke, compact = false }) {
  * @param {(device: object) => void} props.onRevoke same contract as
  *   `DeviceListRow`'s `onRevoke`.
  */
-export function DeviceListCard({ device, onRevoke }) {
-  const { isRevoked, tooltip, isConnected, expiryMarker, callsignMismatch, observedCallsign } =
+export function DeviceListCard({ device, onRevoke, sessions }) {
+  const { isRevoked, tooltip, isConnected, expiryMarker, callsignMismatch, observedCallsign, canRevoke } =
     computeDeviceRowState(device)
+  // See DeviceListRow: `sessions` is the signed-in user's own, held by the caller
+  const hasFolder = Boolean(sessions) && hasSessionsFolder(sessions)
+  const [folderOpen, setFolderOpen] = useState(false)
+  const panelId = `cloudtak-sessions-card-${useId()}`
 
   return (
     <div className="p-4 space-y-3 text-sm">
@@ -621,6 +670,7 @@ export function DeviceListCard({ device, onRevoke }) {
         {/* Bugfix (mobile tap target too small): same p-2 rounded-lg
             button-box as the desktop row's revoke button above --
             this is the MOBILE surface, so the fix matters most here. */}
+        {canRevoke && (
         <span className="relative group inline-flex flex-shrink-0">
           <button
             type="button"
@@ -638,6 +688,7 @@ export function DeviceListCard({ device, onRevoke }) {
             {tooltip}
           </span>
         </span>
+        )}
       </div>
 
       {isRevoked && (
@@ -713,6 +764,16 @@ export function DeviceListCard({ device, onRevoke }) {
           )}
         </div>
       </div>
+
+      {hasFolder && (
+        <CloudTakSessionsToggle
+          state={sessions}
+          expanded={folderOpen}
+          onToggle={() => setFolderOpen((open) => !open)}
+          panelId={panelId}
+        />
+      )}
+      {hasFolder && folderOpen && <CloudTakSessionsPanel state={sessions} id={panelId} stacked />}
     </div>
   )
 }

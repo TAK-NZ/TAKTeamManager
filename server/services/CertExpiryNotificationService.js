@@ -1,4 +1,5 @@
 const pool = require('../config/database');
+const { classifyClientType, CLIENT_TYPES } = require('../utils/clientType');
 const Team = require('../models/Team');
 const EmailService = require('./EmailService');
 const logger = require('../config/logger').createLogger('CertExpiryNotificationService');
@@ -91,7 +92,7 @@ class CertExpiryNotificationService {
     // 'active' (covers both suspended and orphaned) from every tier's
     // evaluation -- an account that cannot currently authenticate has no
     // one who can act on a renewal warning.
-    const { rows } = await pool.query(
+    const { rows: allRows } = await pool.query(
       `SELECT d.client_uid, d.cert_id, d.expires_at, d.last_seen_at, d.issued_at,
               u.id AS user_id, u.is_team_device, u.email, u.username, u.first_name,
               tm.team_id AS direct_team_id
@@ -103,6 +104,11 @@ class CertExpiryNotificationService {
          AND u.account_status = 'active'`
     );
 
+    // A CloudTAK certificate is not renewed by the person: CloudTAK enrols a new one itself at
+    // the next login once the old one is within 7 days of expiry. A warning to renew it would
+    // send them to the Enrollment page for something that page cannot do (and is not offered
+    // there), so CloudTAK certificates are left out of every tier.
+    const rows = allRows.filter((row) => classifyClientType(row.client_uid) !== CLIENT_TYPES.CLOUDTAK);
     if (rows.length === 0) {
       return { toEmail: [], toMarkResolvedOnly: [] };
     }
