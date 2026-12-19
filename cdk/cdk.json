@@ -39,7 +39,8 @@
       },
       "app": {
         "deviceManagementEnabled": true,
-        "offlineMapsEnabled": true
+        "offlineMapsEnabled": true,
+        "cloudtakSessionsEnabled": true
       },
       "general": {
         "removalPolicy": "DESTROY",
@@ -71,7 +72,8 @@
       },
       "app": {
         "deviceManagementEnabled": true,
-        "offlineMapsEnabled": true
+        "offlineMapsEnabled": true,
+        "cloudtakSessionsEnabled": true
       },
       "general": {
         "removalPolicy": "RETAIN",
