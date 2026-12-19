@@ -17,9 +17,11 @@ import {
   createBaseImportValue,
   createAuthImportValue,
   createTakImportValue,
+  createCloudTakImportValue,
   BASE_EXPORT_NAMES,
   AUTH_EXPORT_NAMES,
-  TAK_EXPORT_NAMES
+  TAK_EXPORT_NAMES,
+  CLOUDTAK_EXPORT_NAMES
 } from './cloudformation-imports';
 import { SecurityGroups } from './constructs/security-groups';
 import { AppSecrets } from './constructs/secrets';
@@ -178,6 +180,17 @@ export class TakTeamManagerStack extends cdk.Stack {
       }
     }
 
+    // ------------------------------------------------------------------
+    // Cross-stack import (CloudTAK) — only when CloudTAK login sessions are on
+    // ------------------------------------------------------------------
+    let cloudtakSessionsToken: secretsmanager.ISecret | undefined;
+    if (envConfig.app.cloudtakSessionsEnabled) {
+      cloudtakSessionsToken = secretsmanager.Secret.fromSecretCompleteArn(
+        this,
+        'CloudTakSessionManagerToken',
+        Fn.importValue(createCloudTakImportValue(stackNameComponent, CLOUDTAK_EXPORT_NAMES.SESSION_MANAGER_TOKEN_SECRET_ARN))
+      );
+    }
     // Resolved public URL for this app (one SPA, one origin). Built from the
     // base-infra-imported zone name (above), NOT the profile's `r53ZoneName`,
     // so it matches the Route53 record / cert and the deployed account's zone.
@@ -278,6 +291,7 @@ export class TakTeamManagerStack extends cdk.Stack {
       takAdminCertSecret,
       takKeystorePassSecret,
       takLegacyKeystorePass,
+      cloudtakSessionsToken,
       offlineMapsEnabled: envConfig.app.offlineMapsEnabled,
       mapDownloadsBucket,
       envConfigBucket,

@@ -85,13 +85,20 @@ jest.mock('../../services/DeviceManagementService', () => {
     }
   }
 
+  class DeviceNotRevocableError extends Error {
+    constructor() {
+      super('A CloudTAK certificate cannot be revoked. End its login sessions instead.');
+      this.name = 'DeviceNotRevocableError';
+    }
+  }
   return {
     listOwnDevices: jest.fn(),
     listManagedUserDevices: jest.fn(),
     assertCanRevokeOwn: jest.fn(),
     assertCanRevokeManaged: jest.fn(),
     NotManagedUserError,
-    DeviceNotOwnedError
+    DeviceNotOwnedError,
+    DeviceNotRevocableError
   };
 });
 
@@ -101,7 +108,7 @@ const pool = require('../../config/database');
 const EventPublisher = require('../../services/EventPublisher');
 const DeviceManagementService = require('../../services/DeviceManagementService');
 
-const { NotManagedUserError, DeviceNotOwnedError } = DeviceManagementService;
+const { NotManagedUserError, DeviceNotOwnedError, DeviceNotRevocableError } = DeviceManagementService;
 
 // True iff any pool.query call touched the `users` table. The revoke path must
 // stay device-scoped (keyed on client_uid) and never consult `users`; it may,
@@ -485,6 +492,31 @@ describe('device-management routes', () => {
   });
 
   // Requirements 8.3, 8.4, 8.5, 8.6.
+  // A CloudTAK certificate is not revocable from here: CloudTAK enrols a new one at the next
+  // login, so a revoke proves nothing. 409, because the caller owns the device and the request
+  // is well formed; and it happens before the confirmation check and before any enqueue.
+  describe('a CloudTAK certificate', () => {
+    it('is refused with 409 on the self route, and nothing is enqueued or audited', async () => {
+      DeviceManagementService.assertCanRevokeOwn.mockRejectedValue(new DeviceNotRevocableError());
+      const res = await request(app)
+        .post('/api/device-management/me/devices/chris%40example.test%20(Web)/revoke')
+        .send({ confirmation: 'REVOKE' });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/CloudTAK certificate cannot be revoked/);
+      expect(EventPublisher.publishOperation).not.toHaveBeenCalled();
+      expect(pool.query).not.toHaveBeenCalled();
+    });
+
+    it('is refused with 409 on the managed route, and nothing is enqueued', async () => {
+      DeviceManagementService.assertCanRevokeManaged.mockRejectedValue(new DeviceNotRevocableError());
+      const res = await request(app)
+        .post('/api/device-management/users/9/devices/chris%40example.test%20(Web)/revoke')
+        .send({ confirmation: 'REVOKE' });
+      expect(res.status).toBe(409);
+      expect(EventPublisher.publishOperation).not.toHaveBeenCalled();
+    });
+  });
+
   describe('POST /users/:userId/devices/:clientUid/revoke', () => {
     const revoke = (body) => request(app)
       .post('/api/device-management/users/9/devices/UID-MANAGED/revoke')

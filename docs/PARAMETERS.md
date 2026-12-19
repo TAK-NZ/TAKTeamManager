@@ -95,6 +95,7 @@ Each environment is a block under `context` in [`cdk/cdk.json`](../cdk/cdk.json)
 | `ecs.cpuArchitecture` | CPU architecture of the Fargate tasks (web and sync worker) and of the image they run: `ARM64` (Graviton, the default) or `X86_64` (rollback). The image build workflows read the same key, so the image and the tasks always match. Override with `--context cpuArchitecture=X86_64`; see [Docker Image Strategy](DOCKER_IMAGE_STRATEGY.md#cpu-architecture) |
 | `app.deviceManagementEnabled` | Wires the TAK Server (tak-infra) imports; defaults `true` |
 | `app.offlineMapsEnabled` | Wires the base-infra map-downloads bucket; defaults `true` |
+| `app.cloudtakSessionsEnabled` | Imports CloudTAK's session manager token (`TAK-<stack>-CloudTAK-SessionManagerTokenSecretArn`) and injects it as `CLOUDTAK_SESSIONS_TOKEN` with `CLOUDTAK_SESSIONS_ENABLED=true`; unset means off. Deploy CloudTAK with `cloudtak.sessionManagerEnabled` first, or this stack fails on the missing export. Also set `CLOUDTAK_URL` in the S3 config file. `--context cloudtakSessionsEnabled=true` overrides |
 | `general.removalPolicy` | `DESTROY` (dev) or `RETAIN` (prod) for stateful resources |
 | `general.enableContainerInsights` | ECS Container Insights |
 
@@ -119,6 +120,7 @@ Everything imported from another stack, or managed by this stack itself.
 | App hostnames | `APP_URL`, `FRONTEND_URL` | This stack's own ALB/Route 53 |
 | TAK Server *(optional)* | `TAK_SERVER_URL`, `TAK_SERVER_ENROLLMENT_URL`, `TAK_SERVER_TLS_SERVERNAME`, `TAK_CA_PATH`, `TAK_ADMIN_CERT_SOURCE`, `TAK_ADMIN_CERT_SECRET_ARN`, `TAK_ADMIN_CERT_PASSPHRASE` | Imported from tak-infra when device management is on. The passphrase is the per-stack keystore passphrase (an ECS secret from the export `TakKeystorePassSecretArn`); there is no default, and the app does not start without it |
 | CloudTAK *(optional)* | `CLOUDTAK_URL` | CDK context shared with CloudTAK's stack |
+| CloudTAK sessions *(optional)* | `CLOUDTAK_SESSIONS_ENABLED`, `CLOUDTAK_SESSIONS_TOKEN` | The token is CloudTAK's `SESSION_MANAGER_TOKEN`, imported from the CloudTAK stack's secret (`cloudtakSessionsEnabled`) |
 | TAK.NZ app *(optional)* | `TAK_APP_URL` | Defaults to `https://app.tak.nz/` when unset; set empty to hide the Downloads tile |
 | Secrets provider | `SECRETS_PROVIDER`, `AWS_REGION` | Deployment mode |
 | Runtime | `PORT`, `NODE_ENV`, `TRUSTED_PROXY_HOPS` | Known to this stack at synth time |
@@ -136,7 +138,7 @@ Everything that is neither imported from another stack nor something CDK can gen
 |-------|-----------|
 | reCAPTCHA v3 | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET`, `RECAPTCHA_MIN_SCORE`, `RECAPTCHA_DISABLED` |
 | Email / SMTP *(required for real use)* | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USERNAME`, `EMAIL_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `EMAIL_TIMEOUT`, `EMAIL_FROM` |
-| Feature flags | `CLOUDTAK_ENABLED`, `CLOUDTAK_AGENCY_GROUP_PREFIX`, `DEVICE_MGMT_ENABLED`, `DEVICE_MGMT_REVOKE_ENABLED`, `CERT_EXPIRY_NOTIFICATIONS_ENABLED`, `FORCE_SSO_LOGIN` |
+| Feature flags | `CLOUDTAK_ENABLED`, `CLOUDTAK_AGENCY_GROUP_PREFIX`, `CLOUDTAK_SESSIONS_ENABLED`, `DEVICE_MGMT_ENABLED`, `DEVICE_MGMT_REVOKE_ENABLED`, `CERT_EXPIRY_NOTIFICATIONS_ENABLED`, `FORCE_SSO_LOGIN` |
 | Offline maps | `OFFLINE_MAPS_ENABLED`, `OFFLINE_MAPS_S3_BUCKET`, `OFFLINE_MAPS_S3_REGION`, `OFFLINE_MAPS_URL_TTL_SECONDS` |
 | Database tuning | `DB_POOL_MAX`, `DB_CA_PATH` |
 | Sync engine tuning | `AUTHENTIK_SYNC_ENABLED`, `SYNC_INTERVAL_MINUTES`, `SYNC_WORKER_BATCH_SIZE`, `SYNC_WORKER_CONCURRENCY`, `AUTHENTIK_SYNC_CONCURRENCY`, `SYNC_WORKER_HEALTH_PORT` |
@@ -164,6 +166,7 @@ The one deliberate exception is **`AUTHENTIK_SYNC_ENABLED`**: an operational kil
 | `DEVICE_MGMT_REVOKE_ENABLED` | Server-only | Revocation disarmed; 403, queued revoke logged as dry-run |
 | `CERT_EXPIRY_NOTIFICATIONS_ENABLED` | Server-only | Requires device management too; daily job no-ops |
 | `CLOUDTAK_ENABLED` | Server-only | Agency-group enqueue sites skipped |
+| `CLOUDTAK_SESSIONS_ENABLED` | Server-only | CloudTAK login session routes answer 404, no folder under the CloudTAK row |
 | `OFFLINE_MAPS_ENABLED` | Server-only | Routes 404, download card hidden |
 | `DEVICE_MGMT_EXPIRY_WARNING_DAYS` | Client-exposed | Presentation only (how a date is drawn) |
 

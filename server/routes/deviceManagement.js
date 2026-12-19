@@ -1,12 +1,15 @@
 const express = require('express');
-const { body, param, validationResult } = require('express-validator');
+const { body, param, query, validationResult } = require('express-validator');
 const { authenticateToken } = require('../middleware/auth');
 const authorize = require('../middleware/authorize');
 const { getLogger } = require('../middleware/requestContext');
 const { isDeviceMgmtEnabled, isDeviceMgmtRevokeEnabled } = require('../config/deviceMgmt');
+const { isCloudTakSessionsEnabled } = require('../config/cloudtakSessions');
+const CloudTakSessionService = require('../services/CloudTakSessionService');
 const EventPublisher = require('../services/EventPublisher');
 const DeviceManagementService = require('../services/DeviceManagementService');
 const { writeAuditLog } = require('../utils/auditLog');
+const { SESSION_ID_PATTERN } = CloudTakSessionService;
 
 const router = express.Router();
 
@@ -172,7 +175,14 @@ const router = express.Router();
  */
 const ERROR_STATUS_BY_NAME = {
   NotManagedUserError: 403,
-  DeviceNotOwnedError: 403
+  DeviceNotOwnedError: 403,
+  // A CloudTAK certificate is not revocable: CloudTAK enrols a new one at the next
+  // login, so revoking it proves nothing. Not an authorization failure, so not 403.
+  DeviceNotRevocableError: 409,
+  CloudTakSessionNotFoundError: 404,
+  // CloudTAK did not answer or refused the session manager token: a bad gateway, not
+  // a fault of this request or of this server.
+  CloudTakUnavailableError: 502
 };
 
 /**
@@ -212,6 +222,22 @@ function respondNotFoundWhenDisabled(res) {
   return true;
 }
 
+/**
+ * The gate of the CloudTAK login session routes. Returns true (and has already sent the
+ * 404) when `CLOUDTAK_SESSIONS_ENABLED` is not exactly `'true'`, so each handler can bail
+ * out with a single `if` before it calls CloudTAK. A 404, like `respondNotFoundWhenDisabled`:
+ * the client reads it as "feature off" and draws no sessions folder.
+ *
+ * @param {import('express').Response} res
+ * @returns {boolean} true when the request was answered with a 404.
+ */
+function respondNotFoundWhenSessionsDisabled(res) {
+  if (isCloudTakSessionsEnabled()) {
+    return false;
+  }
+  res.status(404).json({ error: 'Route not found' });
+  return true;
+}
 /**
  * The Requirement 12.9/12.10 arming gate, used by the two revoke handlers
  * ONLY -- the read handlers stay on `respondNotFoundWhenDisabled` alone.
@@ -392,6 +418,60 @@ router.get('/me/callsign-status', authenticateToken, authorize, async (req, res)
   }
 });
 
+// CloudTAK login sessions of the CALLER, shown under the CloudTAK row of My Devices.
+// Self-scoped like `/me/devices`: the username sent to CloudTAK is `req.user.username`,
+// never anything from the request, so a caller can name no other person. The session
+// manager token CloudTAK accepts is good for these two calls and nothing else in CloudTAK.
+// A 404 means the feature is off (`CLOUDTAK_SESSIONS_ENABLED`); a 502 means CloudTAK could
+// not be reached or refused the token, which the client shows beside the folder and
+// nowhere else.
+router.get('/me/cloudtak-sessions', authenticateToken, authorize, [
+  query('page').optional().isInt({ min: 0 }).withMessage('page must be 0 or more'),
+  query('limit').optional().isInt({ min: 1, max: 50 }).withMessage('limit must be between 1 and 50')
+], async (req, res) => {
+  if (respondNotFoundWhenSessionsDisabled(res)) {
+    return;
+  }
+  if (respondBadRequestOnValidationErrors(req, res)) {
+    return;
+  }
+  try {
+    const result = await CloudTakSessionService.listSessions(req.user.username, {
+      page: req.query.page,
+      limit: req.query.limit
+    });
+    res.json(result);
+  } catch (error) {
+    handleServiceError(res, error, 'Failed to list your CloudTAK login sessions');
+  }
+});
+// End one of the caller's CloudTAK login sessions. CloudTAK revokes the session's login
+// and refresh tokens and closes its WebSocket clients, so that app or browser has to sign
+// in again. The person's TAK.NZ account and their other sessions are not touched. Audited
+// as `cloudtak_session.end` with the session id only (no address, no user agent).
+router.delete('/me/cloudtak-sessions/:sessionId', authenticateToken, authorize, [
+  param('sessionId').matches(SESSION_ID_PATTERN).withMessage('sessionId must be a session id')
+], async (req, res) => {
+  if (respondNotFoundWhenSessionsDisabled(res)) {
+    return;
+  }
+  if (respondBadRequestOnValidationErrors(req, res)) {
+    return;
+  }
+  try {
+    await CloudTakSessionService.endSession(req.user.username, req.params.sessionId);
+    await writeAuditLog({
+      userId: req.user.userId,
+      action: 'cloudtak_session.end',
+      resourceType: 'user',
+      resourceId: req.user.userId,
+      details: { sessionId: req.params.sessionId }
+    });
+    res.json({ ended: true });
+  } catch (error) {
+    handleServiceError(res, error, 'Failed to end your CloudTAK login session');
+  }
+});
 // Requirements 6.1, 6.3, 6.4, 6.5, 6.6, 6.7: a Managed_User's Devices.
 // `listManagedUserDevices` asserts the Managed_User relationship BEFORE it
 // reads any Device row, so a denied request (403 via `NotManagedUserError`)

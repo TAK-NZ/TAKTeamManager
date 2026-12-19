@@ -135,6 +135,7 @@ const auditCoverage = {
   // ---- deviceManagement.js ----
   'POST /api/device-management/me/devices/:clientUid/revoke': { action: 'device.revoke_requested' },
   'POST /api/device-management/users/:userId/devices/:clientUid/revoke': { action: 'device.revoke_requested' },
+  'DELETE /api/device-management/me/cloudtak-sessions/:sessionId': { action: 'cloudtak_session.end' },
 
   // ---- enrollment.js ----
   'POST /api/enrollment/me': { action: 'enrollment.generated' },

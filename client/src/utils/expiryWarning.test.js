@@ -6,7 +6,9 @@ import {
   resolveWarningDays,
   setExpiryWarningDays,
   getExpiryWarningDays,
-  classifyExpiry
+  classifyExpiry,
+  filterDevicesNeedingRenewal,
+  isSelfRenewingDevice
 } from './expiryWarning.js'
 
 // Validates: Requirements 21.1, 21.4, 21.5, 21.6, 21.7
@@ -130,5 +132,39 @@ describe('classifyExpiry named cases (Reqs 21.4, 21.5, 21.6)', () => {
     // boundary that would classify a genuinely imminent expiry as none.
     expect(classifyExpiry(in40Days, 'abc', NOW)).toBe(EXPIRY_STATES.NONE)
     expect(classifyExpiry(NOW + MS_PER_DAY, 'abc', NOW)).toBe(EXPIRY_STATES.IMMINENT)
+  })
+})
+
+// A CloudTAK certificate renews itself: CloudTAK enrols a new one at the next login once the old one is within
+// 7 days of expiry. Nothing on the Enrollment page renews it, so it is never listed as needing renewal.
+describe('isSelfRenewingDevice', () => {
+  it('is true for a CloudTAK device only', () => {
+    expect(isSelfRenewingDevice({ clientType: 'cloudtak' })).toBe(true)
+    for (const clientType of ['android', 'ios', 'windows', 'unknown', undefined]) {
+      expect(isSelfRenewingDevice({ clientType })).toBe(false)
+    }
+  })
+
+  it.each([null, undefined])('is false for %p and never throws', (device) => {
+    expect(isSelfRenewingDevice(device)).toBe(false)
+  })
+})
+
+describe('filterDevicesNeedingRenewal and CloudTAK', () => {
+  const soon = new Date(Date.now() + 2 * MS_PER_DAY).toISOString()
+  const past = new Date(Date.now() - MS_PER_DAY).toISOString()
+
+  it('leaves a CloudTAK certificate out, expiring or expired, and keeps the native ones', () => {
+    const devices = [
+      { clientUid: 'a (Web)', clientType: 'cloudtak', expiresAt: soon },
+      { clientUid: 'b (Web)', clientType: 'cloudtak', expiresAt: past },
+      { clientUid: 'ANDROID-1', clientType: 'android', expiresAt: soon },
+      { clientUid: 'ANDROID-2', clientType: 'android', expiresAt: past }
+    ]
+    expect(filterDevicesNeedingRenewal(devices).map((d) => d.clientUid)).toEqual(['ANDROID-1', 'ANDROID-2'])
+  })
+
+  it('is empty when the only certificate that is expiring is CloudTAK\'s', () => {
+    expect(filterDevicesNeedingRenewal([{ clientType: 'cloudtak', expiresAt: soon }])).toEqual([])
   })
 })

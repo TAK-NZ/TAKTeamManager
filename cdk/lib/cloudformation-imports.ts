@@ -50,6 +50,11 @@ export const TAK_EXPORT_NAMES = {
   TAK_KEYSTORE_PASS_SECRET_ARN: 'TakKeystorePassSecretArn'
 } as const;
 
+/** CloudTAK export suffixes (see CloudTAK's cdk/lib/cloudtak-stack.ts). */
+export const CLOUDTAK_EXPORT_NAMES = {
+  /** Token of the session manager (CloudTAK's SESSION_MANAGER_TOKEN) -> CLOUDTAK_SESSIONS_TOKEN. */
+  SESSION_MANAGER_TOKEN_SECRET_ARN: 'SessionManagerTokenSecretArn'
+} as const;
 export function createBaseImportValue(stackNameComponent: string, exportName: string): string {
   return `TAK-${stackNameComponent}-BaseInfra-${exportName}`;
 }
@@ -58,6 +63,9 @@ export function createAuthImportValue(stackNameComponent: string, exportName: st
   return `TAK-${stackNameComponent}-AuthInfra-${exportName}`;
 }
 
+export function createCloudTakImportValue(stackNameComponent: string, exportName: string): string {
+  return `TAK-${stackNameComponent}-CloudTAK-${exportName}`;
+}
 export function createTakImportValue(stackNameComponent: string, exportName: string): string {
   return `TAK-${stackNameComponent}-TakInfra-${exportName}`;
 }

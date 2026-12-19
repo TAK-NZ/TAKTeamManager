@@ -21,7 +21,7 @@ jest.mock('../../middleware/requestContext', () => ({
 const pool = require('../../config/database');
 const DirectoryScopeService = require('../DirectoryScopeService');
 const DeviceManagementService = require('../DeviceManagementService');
-const { NotManagedUserError, DeviceNotOwnedError } = require('../DeviceManagementService');
+const { NotManagedUserError, DeviceNotOwnedError, DeviceNotRevocableError } = require('../DeviceManagementService');
 
 /**
  * device-management task 11.2: unit tests for `DeviceManagementService`
@@ -242,6 +242,26 @@ describe('DeviceManagementService.assertCanRevokeOwn', () => {
     await expect(DeviceManagementService.assertCanRevokeOwn(1, 'orphan')).rejects.toThrow(DeviceNotOwnedError);
   });
 
+  // CloudTAK enrols a new certificate at the next login, so revoking one is no access control.
+  it.each([
+    'chris@example.test (Web)',
+    'chris@example.test (ETL)',
+    'ANDROID-CloudTAK-chris@example.test'
+  ])('throws DeviceNotRevocableError for the CloudTAK certificate %s that the caller owns', async (uid) => {
+    mockDb({ devices: [deviceRow({ client_uid: uid, user_id: 1 })] });
+    await expect(DeviceManagementService.assertCanRevokeOwn(1, uid)).rejects.toThrow(DeviceNotRevocableError);
+  });
+  it('reports a CloudTAK certificate of ANOTHER user as not owned, never as not revocable', async () => {
+    // Ownership comes first, so a caller with no claim on the device learns nothing about it.
+    mockDb({ devices: [deviceRow({ client_uid: 'other@example.test (Web)', user_id: 2 })] });
+    await expect(DeviceManagementService.assertCanRevokeOwn(1, 'other@example.test (Web)')).rejects.toThrow(DeviceNotOwnedError);
+  });
+  it('still lets a native client certificate through', async () => {
+    mockDb({ devices: [deviceRow({ client_uid: 'ANDROID-63040a40563b5fab', user_id: 1 })] });
+    await expect(DeviceManagementService.assertCanRevokeOwn(1, 'ANDROID-63040a40563b5fab')).resolves.toMatchObject({
+      clientType: 'android'
+    });
+  });
   it('carries the requested uid and the expected owner on the error', async () => {
     mockDb({ devices: [deviceRow({ client_uid: 'theirs', user_id: 2 })] });
 
@@ -439,9 +459,11 @@ describe('clientType on the Device wire shape (Requirements 15.1, 15.2)', () => 
       DeviceManagementService.assertCanRevokeOwn(20, 'ANDROID-63040a40563b5fab')
     ).resolves.toMatchObject({ clientType: 'android' });
 
+    // A CloudTAK certificate is classified, then refused: CloudTAK enrols a new one at the
+    // next login, so revoking one is not offered (DeviceNotRevocableError).
     await expect(
       DeviceManagementService.assertCanRevokeManaged(admin, 20, 'ckadmin (ETL)')
-    ).resolves.toMatchObject({ clientType: 'cloudtak' });
+    ).rejects.toThrow(DeviceNotRevocableError);
   });
 
   it('derives clientType on read rather than selecting a stored column (Requirement 15.2)', async () => {

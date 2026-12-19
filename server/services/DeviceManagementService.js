@@ -51,6 +51,22 @@ class DeviceNotOwnedError extends Error {
 }
 
 /**
+ * The Device is a CloudTAK certificate, which is never revoked from here.
+ *
+ * CloudTAK enrols a new certificate for the person at their next login, so revoking one
+ * proves nothing and is no access control: ending the login sessions is what signs a
+ * browser or app out. The route answers 409 (the request is well formed and the caller
+ * owns the device; the device is simply not revocable).
+ */
+class DeviceNotRevocableError extends Error {
+  /** @param {string} clientUid */
+  constructor(clientUid) {
+    super('A CloudTAK certificate cannot be revoked. End its login sessions instead.');
+    this.name = 'DeviceNotRevocableError';
+    this.clientUid = clientUid;
+  }
+}
+/**
  * The Device_Table columns that make up the wire shape. `last_polled_at`,
  * `created_at`, and `updated_at` are deliberately absent: they are internal
  * bookkeeping for the Device_Sync, not part of any response, so they are not
@@ -339,6 +355,10 @@ class DeviceManagementService {
       );
       throw new DeviceNotOwnedError(clientUid, userId);
     }
+    // After ownership, so a caller with no claim on the device learns nothing about it.
+    if (classifyClientType(device.client_uid) === 'cloudtak') {
+      throw new DeviceNotRevocableError(clientUid);
+    }
 
     return DeviceManagementService.mapDevice(device);
   }
@@ -604,3 +624,4 @@ class DeviceManagementService {
 module.exports = DeviceManagementService;
 module.exports.NotManagedUserError = NotManagedUserError;
 module.exports.DeviceNotOwnedError = DeviceNotOwnedError;
+module.exports.DeviceNotRevocableError = DeviceNotRevocableError;

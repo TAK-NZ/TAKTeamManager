@@ -19,7 +19,8 @@ import { getCountry } from '../utils/isoCountry'
 import { AndroidPlatformLogo, ApplePlatformLogo, CloudTakPlatformLogo } from '../components/PlatformLogos'
 import RevokeDeviceDialog from '../components/RevokeDeviceDialog'
 import DeviceListRow, { DeviceListHeader, DeviceListCard } from '../components/DeviceListRow'
-import { EXPIRY_STATES, classifyExpiry, getExpiryWarningDays } from '../utils/expiryWarning'
+import { useCloudTakSessions, pickCloudTakSessionsHost } from '../components/CloudTakSessions'
+import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
 // The Visibility_Pause_Pattern (device-management Requirements 19.1-19.3):
 // both auto-refreshing cards here ("My Channels"/"My Devices") share this one
 // mechanism. It was extracted to a shared util so the Admin page's stat cards
@@ -131,6 +132,11 @@ export default function Dashboard({ user }) {
   const [devicesLoading, setDevicesLoading] = useState(true)
   const [devicesError, setDevicesError] = useState(null)
   const [deviceToRevoke, setDeviceToRevoke] = useState(null)
+  // The CloudTAK login sessions of the signed-in user, under their CloudTAK certificate. One
+  // request serves the table and the phone cards (both are in the DOM). Off unless the user has
+  // a CloudTAK certificate, and drawn only when the server says the feature is on (a 404 is off).
+  const cloudTakSessionsHost = pickCloudTakSessionsHost(devices)
+  const cloudTakSessions = useCloudTakSessions(devicesEnabled && Boolean(cloudTakSessionsHost))
 
   // Serves both the first load and every background refresh (Requirement
   // 19.1), which is why it never RAISES `devicesLoading` -- it only ever
@@ -953,10 +959,7 @@ export default function Dashboard({ user }) {
               already points at -- reusing MultipleCertificateWarning.jsx's
               amber-informational-banner treatment (text-carried state,
               InformationCircleIcon, non-alert). */}
-          {devices.some(
-            (device) =>
-              classifyExpiry(device.expiresAt, getExpiryWarningDays(), Date.now()) !== EXPIRY_STATES.NONE
-          ) && (
+          {filterDevicesNeedingRenewal(devices).length > 0 && (
             <p className="flex items-center gap-1.5 text-sm text-amber-700 dark:text-amber-400 mb-4">
               <InformationCircleIcon className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
               <span>
@@ -993,6 +996,7 @@ export default function Dashboard({ user }) {
                     key={device.clientUid}
                     device={device}
                     onRevoke={setDeviceToRevoke}
+                    sessions={device.clientUid === cloudTakSessionsHost?.clientUid ? cloudTakSessions : undefined}
                   />
                 ))}
               </div>
@@ -1012,6 +1016,7 @@ export default function Dashboard({ user }) {
                         key={device.clientUid}
                         device={device}
                         onRevoke={setDeviceToRevoke}
+                        sessions={device.clientUid === cloudTakSessionsHost?.clientUid ? cloudTakSessions : undefined}
                       />
                     ))}
                   </tbody>
