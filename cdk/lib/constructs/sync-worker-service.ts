@@ -204,7 +204,7 @@ export class SyncWorkerService extends Construct {
       AUTHENTIK_TOKEN_URL: props.oidcTokenUrl,
       AUTHENTIK_USERINFO_URL: props.oidcUserInfoUrl,
       AUTHENTIK_LOGOUT_URL: props.oidcLogoutUrl,
-      JWT_EXPIRES_IN: '7d',
+      JWT_EXPIRES_IN: '16h',
       DB_HOST: props.dbHostname,
       DB_PORT: String(DATABASE_CONSTANTS.PORT),
       DB_NAME: DATABASE_CONSTANTS.DEFAULT_DATABASE_NAME,

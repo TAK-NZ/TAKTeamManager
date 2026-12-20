@@ -27,8 +27,9 @@ import { sessionClient, sessionAddress, SESSION_CLIENT_KINDS } from '../utils/se
  * Data comes from `GET /api/device-management/me/cloudtak-sessions`, which asks CloudTAK. A
  * 404 means the feature is off, so the folder is never drawn. Any other failure shows beside
  * the folder and never touches the device list around it (client conventions: a failed
- * refresh never clears a rendered list). There is no timer: the list is read on mount, on
- * "Show more", on Retry, and after a session is ended.
+ * refresh never clears a rendered list). The list is read on mount, on "Show more", on Retry, and
+ * after a session is ended. The Dashboard also calls `refresh` once a minute while the tab is
+ * visible, so "Connected now" follows the session; that refresh is quiet (see `refresh`).
  */
 
 /** @typedef {'idle'|'loading'|'off'|'error'|'ready'} SessionsStatus */
@@ -64,9 +65,17 @@ export function useCloudTakSessions(enabled, api = OWN_SESSIONS_API) {
   const generation = useRef(0)
   // Whether a list has been shown: a later failure then keeps it and says so, instead of replacing it
   const hadList = useRef(false)
+  // Bumped whenever the list is changed by something other than `refresh` (a load, "Show more", an ended
+  // session), so a background refresh that was already in flight never overwrites the newer state
+  const version = useRef(0)
+  const refreshing = useRef(false)
+  // What `refresh` needs to read without being re-created on every change (it sits in a timer's closure)
+  const latest = useRef({ status, page })
+  latest.current = { status, page }
 
   const load = useCallback(async () => {
     const mine = ++generation.current
+    version.current += 1
     setStatus((current) => (current === 'ready' ? current : 'loading'))
     try {
       const response = await api.list({ page: 0, limit: PAGE_SIZE })
@@ -104,6 +113,7 @@ export function useCloudTakSessions(enabled, api = OWN_SESSIONS_API) {
 
   const loadMore = useCallback(async () => {
     const mine = generation.current
+    version.current += 1
     setLoadingMore(true)
     setMoreFailed(false)
     try {
@@ -119,12 +129,47 @@ export function useCloudTakSessions(enabled, api = OWN_SESSIONS_API) {
     } catch {
       if (generation.current === mine) setMoreFailed(true)
     } finally {
+      version.current += 1
       if (generation.current === mine) setLoadingMore(false)
     }
   }, [api, page, total])
+  /**
+   * A quiet reload for a timer: re-reads every page shown so far and replaces the list, so a session that
+   * connected, disconnected or ended elsewhere is reflected without a page reload.
+   *
+   * Unlike `load` it never shows a toast, never changes `status` and never collapses "Show more" (it asks for
+   * pages 0 to the last one shown). A failure keeps the list as it is and the next tick tries again. It does
+   * nothing before the first successful load, while another refresh runs, or when the list was changed
+   * meanwhile (a load, "Show more" or an ended session wins).
+   */
+  const refresh = useCallback(async () => {
+    const { status: current, page: shown } = latest.current
+    if (current !== 'ready' || refreshing.current) return
+    refreshing.current = true
+    const mine = generation.current
+    const stamp = version.current
+    try {
+      const collected = []
+      let freshTotal = 0
+      for (let index = 0; index <= shown; index += 1) {
+        const response = await api.list({ page: index, limit: PAGE_SIZE })
+        collected.push(...(response.data?.sessions ?? []))
+        freshTotal = response.data?.total ?? 0
+      }
+      if (generation.current !== mine || version.current !== stamp) return
+      const seen = new Set()
+      setSessions(collected.filter((s) => (seen.has(s.id) ? false : seen.add(s.id))))
+      setTotal(freshTotal)
+    } catch {
+      // Quiet by design: the list on screen stays, and the next tick tries again
+    } finally {
+      refreshing.current = false
+    }
+  }, [api])
 
   /** Ends one session. Resolves true when it is gone (including when it had ended already). */
   const end = useCallback(async (id) => {
+    version.current += 1
     try {
       await api.end(id)
     } catch (error) {
@@ -135,13 +180,14 @@ export function useCloudTakSessions(enabled, api = OWN_SESSIONS_API) {
         return false
       }
     }
+    version.current += 1
     setSessions((current) => current.filter((s) => s.id !== id))
     setTotal((current) => Math.max(current - 1, 0))
     toast.success('Login session ended.')
     return true
   }, [api])
 
-  return { status, sessions, total, loadingMore, moreFailed, load, loadMore, end }
+  return { status, sessions, total, loadingMore, moreFailed, load, refresh, loadMore, end }
 }
 
 /**

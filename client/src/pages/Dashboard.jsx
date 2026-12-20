@@ -140,7 +140,16 @@ export default function Dashboard({ user }) {
   // request serves the table and the phone cards (both are in the DOM). Off unless the user has
   // a CloudTAK certificate, and drawn only when the server says the feature is on (a 404 is off).
   const cloudTakSessionsHost = pickCloudTakSessionsHost(devices)
-  const cloudTakSessions = useCloudTakSessions(devicesEnabled && Boolean(cloudTakSessionsHost))
+  const hasCloudTakSessionsHost = Boolean(cloudTakSessionsHost)
+  const cloudTakSessions = useCloudTakSessions(devicesEnabled && hasCloudTakSessionsHost)
+  // "Connected now" on a login session follows the session without a page reload: the same visibility-paused
+  // minute as the device list. `refresh` is quiet and keeps the pages shown (see `useCloudTakSessions`). The
+  // boolean (not the host object, which is a new object after every device fetch) keeps the timer from restarting.
+  const refreshCloudTakSessions = cloudTakSessions.refresh
+  useEffect(
+    () => (devicesEnabled && hasCloudTakSessionsHost ? startVisibilityPausedRefresh(refreshCloudTakSessions) : undefined),
+    [devicesEnabled, hasCloudTakSessionsHost, refreshCloudTakSessions]
+  )
 
   // Serves both the first load and every background refresh (Requirement
   // 19.1), which is why it never RAISES `devicesLoading` -- it only ever

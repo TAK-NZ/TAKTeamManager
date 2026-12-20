@@ -1946,6 +1946,141 @@ describe('Dashboard "My Devices" card auto-refresh (Reqs 19.1-19.6)', () => {
 // `src/components/UserDevicesModal.test.jsx`, and the two surfaces are
 // compared directly to each other in the cross-surface block above (Req 21.8).
 // ══════════════════════════════════════════════════════════════════════════
+// The CloudTAK login sessions folder follows the session: its list is re-read on the same visibility-paused
+// minute as the device list, so "Connected now" changes without a page reload.
+describe('Dashboard CloudTAK login sessions auto-refresh', () => {
+  let container
+  let root
+  let tabHidden
+  const originalList = cloudTakSessionsAPI.list
+  const CLOUDTAK_DEVICE = { ...SEEN_DEVICE, clientUid: 'chris@example.test (Web)', clientType: 'cloudtak' }
+  const session = (id, active) => ({
+    id, created: '2026-12-19T09:03:00.000Z', ip: '203.0.113.5', device_type: '', browser: 'Chrome 158.0.0.0',
+    os: 'Windows 10', user_agent: 'Mozilla/5.0 Chrome/158', active, push: false
+  })
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    vi.clearAllMocks()
+    tabHidden = false
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => tabHidden })
+    vi.useFakeTimers()
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    usersAPI.getMe.mockResolvedValue({ data: { user: { ...USER, groups: [] }, teams: [] } })
+    channelsAPI.getDescriptions.mockResolvedValue({ data: { channels: [] } })
+    requestsAPI.getPending.mockResolvedValue({ data: { requests: [] } })
+    configAPI.getColorMappings.mockResolvedValue({ data: { colorMappings: {}, roleDescriptions: {} } })
+    configAPI.getPublic.mockResolvedValue({ data: {} })
+    deviceManagementAPI.probeEnabled.mockImplementation(async () => ({
+      enabled: true,
+      devices: [{ ...CLOUDTAK_DEVICE }, { ...SEEN_DEVICE }]
+    }))
+  })
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root.unmount()
+      })
+      root = null
+    }
+    cloudTakSessionsAPI.list = originalList
+    vi.useRealTimers()
+    delete document.hidden
+    container.remove()
+    vi.restoreAllMocks()
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  })
+  const mount = async () => {
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <Dashboard user={USER} />
+        </MemoryRouter>
+      )
+    })
+  }
+  const tick = async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFRESH_INTERVAL_MS)
+    })
+  }
+  const expandFolder = async () => {
+    const toggle = Array.from(container.querySelectorAll('button[aria-expanded]')).find((b) => b.textContent.includes('Login sessions'))
+    await act(async () => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+  }
+  const connectedNowCount = () => container.textContent.split('Connected now').length - 1
+  it('shows a session that became connected after the next minute, without a reload', async () => {
+    cloudTakSessionsAPI.list = vi.fn()
+      .mockResolvedValueOnce({ data: { total: 1, page: 0, limit: 10, sessions: [session('a', false)] } })
+      .mockResolvedValue({ data: { total: 1, page: 0, limit: 10, sessions: [session('a', true)] } })
+    await mount()
+    await expandFolder()
+    expect(cloudTakSessionsAPI.list).toHaveBeenCalledTimes(1)
+    expect(connectedNowCount()).toBe(0)
+    await tick()
+    expect(cloudTakSessionsAPI.list).toHaveBeenCalledTimes(2)
+    expect(connectedNowCount()).toBeGreaterThan(0)
+  })
+  it('keeps the list and shows no error when a background refresh fails, and recovers on the next one', async () => {
+    cloudTakSessionsAPI.list = vi.fn()
+      .mockResolvedValueOnce({ data: { total: 1, page: 0, limit: 10, sessions: [session('a', false)] } })
+      .mockRejectedValueOnce({ response: { status: 502 } })
+      .mockResolvedValue({ data: { total: 1, page: 0, limit: 10, sessions: [session('a', true)] } })
+    await mount()
+    await expandFolder()
+    await tick()
+    expect(container.querySelector('button[aria-expanded]').textContent.trim()).toBe('Login sessions (1)')
+    expect(container.textContent).not.toContain('Could not load login sessions')
+    expect(connectedNowCount()).toBe(0)
+    await tick()
+    expect(connectedNowCount()).toBeGreaterThan(0)
+  })
+  it('does not ask again while the tab is hidden', async () => {
+    cloudTakSessionsAPI.list = vi.fn().mockResolvedValue({ data: { total: 1, page: 0, limit: 10, sessions: [session('a', false)] } })
+    await mount()
+    tabHidden = true
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const before = cloudTakSessionsAPI.list.mock.calls.length
+    await tick()
+    await tick()
+    expect(cloudTakSessionsAPI.list.mock.calls.length).toBe(before)
+  })
+  it('never asks again when the feature is off (404)', async () => {
+    cloudTakSessionsAPI.list = vi.fn().mockRejectedValue({ response: { status: 404 } })
+    await mount()
+    expect(cloudTakSessionsAPI.list).toHaveBeenCalledTimes(1)
+    await tick()
+    await tick()
+    expect(cloudTakSessionsAPI.list).toHaveBeenCalledTimes(1)
+  })
+  it('keeps the pages shown by "Show more" when it refreshes', async () => {
+    const many = (from, n) => Array.from({ length: n }, (_, i) => session(`s${from + i}`, false))
+    cloudTakSessionsAPI.list = vi.fn(async ({ page }) => ({
+      data: { total: 14, page, limit: 10, sessions: page === 0 ? many(0, 10) : many(10, 4) }
+    }))
+    await mount()
+    await expandFolder()
+    const more = Array.from(container.querySelectorAll('button')).find((b) => /show more/i.test(b.textContent))
+    await act(async () => {
+      more.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const shown = () => container.textContent.split('Chrome 158').length - 1
+    // the table and the phone card are both in the DOM, so each session is drawn twice
+    const rowsBefore = shown()
+    expect(rowsBefore).toBeGreaterThanOrEqual(14)
+    cloudTakSessionsAPI.list.mockClear()
+    await tick()
+    // pages 0 and 1 were both read again, so the second page is still there
+    expect(cloudTakSessionsAPI.list.mock.calls.map(([arg]) => arg.page)).toEqual([0, 1])
+    expect(container.querySelector('button[aria-expanded]').textContent.trim()).toBe('Login sessions (14)')
+    expect(shown()).toBe(rowsBefore)
+  })
+})
 describe('Connected_Label and expiry markers in the card (Reqs 20.9, 20.11, 21.2-21.5)', () => {
   let container
   let root

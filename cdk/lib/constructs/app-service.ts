@@ -180,7 +180,7 @@ export class AppService extends Construct {
       AUTHENTIK_USERINFO_URL: props.oidcUserInfoUrl,
       AUTHENTIK_LOGOUT_URL: props.oidcLogoutUrl,
       // JWT lifetime (the secret itself is injected below).
-      JWT_EXPIRES_IN: '7d',
+      JWT_EXPIRES_IN: '16h',
       // Database (password injected as a secret below).
       DB_HOST: props.dbHostname,
       DB_PORT: String(DATABASE_CONSTANTS.PORT),

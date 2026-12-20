@@ -92,7 +92,7 @@ describe('authenticateToken (Requirement 13.7 logging)', () => {
     expect(message).toMatch(/Authentication failed/i);
   });
 
-  it('logs reason: "expired_token" and returns 403 for an expired token', async () => {
+  it('logs reason: "expired_token" and returns 401 for an expired token (401 so the client goes to the login page)', async () => {
     const app = buildApp(authenticateToken);
     const expiredToken = jwt.sign({ username: 'alice', jti: 'jti-1' }, JWT_SECRET, {
       expiresIn: '-1h'
@@ -103,7 +103,7 @@ describe('authenticateToken (Requirement 13.7 logging)', () => {
       .set('X-Forwarded-For', TEST_IP)
       .set('Cookie', [`tak_session=${expiredToken}`]);
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
     expect(mockWarn).toHaveBeenCalledTimes(1);
     const [payload] = mockWarn.mock.calls[0];
     expect(payload).toEqual({
@@ -111,6 +111,58 @@ describe('authenticateToken (Requirement 13.7 logging)', () => {
       route: '/api/protected',
       reason: 'expired_token'
     });
+  });
+
+  // The 16-hour ceiling: a token whose own `exp` is still in the future (a cookie from the earlier 7-day setting)
+  // is refused once it is more than 16 hours old, before any database call.
+  it('refuses with 401 "expired_token" a token older than 16 hours whose own exp is later, without a database call', async () => {
+    const app = buildApp(authenticateToken);
+    const now = Math.floor(Date.now() / 1000);
+    const oldToken = jwt.sign(
+      { username: 'alice', jti: 'jti-old', iat: now - (16 * 3600 + 5) },
+      JWT_SECRET,
+      { expiresIn: '7d', noTimestamp: false }
+    );
+    const res = await request(app)
+      .get('/api/protected')
+      .set('X-Forwarded-For', TEST_IP)
+      .set('Cookie', [`tak_session=${oldToken}`]);
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: 'Session expired' });
+    expect(pool.query).not.toHaveBeenCalled();
+    expect(authentikSync.getUserFromCache).not.toHaveBeenCalled();
+    expect(mockWarn.mock.calls[0][0]).toEqual({ ip: TEST_IP, route: '/api/protected', reason: 'expired_token' });
+  });
+
+  it('accepts a token 15 hours old', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [] });
+    authentikSync.getUserFromCache.mockResolvedValueOnce({
+      id: 1, authentik_id: 'auth-1', username: 'alice', email: 'a@example.com',
+      first_name: 'Alice', last_name: 'Example', is_admin: false, groups: []
+    });
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 501, sessions_valid_after: null }] });
+    const app = buildApp(authenticateToken);
+    const now = Math.floor(Date.now() / 1000);
+    const token = jwt.sign({ username: 'alice', jti: 'jti-15h', iat: now - 15 * 3600 }, JWT_SECRET, { expiresIn: '7d' });
+    const res = await request(app)
+      .get('/api/protected')
+      .set('X-Forwarded-For', TEST_IP)
+      .set('Cookie', [`tak_session=${token}`]);
+
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses a token that carries no iat', async () => {
+    const app = buildApp(authenticateToken);
+    const token = jwt.sign({ username: 'alice', jti: 'jti-noiat' }, JWT_SECRET, { expiresIn: '1h', noTimestamp: true });
+    const res = await request(app)
+      .get('/api/protected')
+      .set('X-Forwarded-For', TEST_IP)
+      .set('Cookie', [`tak_session=${token}`]);
+
+    expect(res.status).toBe(401);
+    expect(pool.query).not.toHaveBeenCalled();
   });
 
   it('logs reason: "invalid_signature" and returns 403 for a token signed with the wrong secret', async () => {
@@ -198,8 +250,8 @@ describe('authenticateToken (Requirement 13.7 logging)', () => {
       expect(mockWarn).not.toHaveBeenCalled();
     });
 
-    it('does nothing when no cut-off was ever set: an old token is judged as before', async () => {
-      const res = await call(NOW_S - 6 * 86400, null);
+    it('does nothing when no cut-off was ever set: a token within the 16-hour limit is judged as before', async () => {
+      const res = await call(NOW_S - 15 * 3600, null);
       expect(res.status).toBe(200);
     });
   });
