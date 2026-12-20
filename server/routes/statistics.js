@@ -6,6 +6,7 @@ const { getLogger } = require('../middleware/requestContext');
 const pool = require('../config/database');
 const { getIgnoredUsernamePrefixes } = require('../config/authentikSyncIgnore');
 const { escapeLikePattern } = require('../utils/directoryScope');
+const { familyFromClientUid } = require('../utils/clientFamily');
 const router = express.Router();
 
 /**
@@ -44,6 +45,65 @@ const router = express.Router();
 // out-of-list value is a 400, and the value is used only as a bound on a
 // generated day series, never interpolated as SQL.
 const ALLOWED_WINDOWS = Object.freeze([8, 30, 90, 365]);
+
+/**
+ * The client mix: which TAK client people connect with (server/utils/clientFamily.js).
+ *
+ *   now   people connected at this moment, per Client_Family. `tak_devices.client_family` (written by the
+ *         Subscription_Poller while a device is connected) decides; a device with none yet is read from the shape of its
+ *         Client_Uid. `total` is DISTINCT people, so it can be lower than the sum of the families (a person on two kinds
+ *         of client is in both).
+ *   days  per calendar day of the window (gap-filled, oldest to newest), people per family from
+ *         `client_daily_activity`.
+ *
+ * The same population as the Users series: human users only (`is_team_device = false`), ignored-prefix usernames left
+ * out. Families with no people are omitted from the maps.
+ *
+ * @returns {Promise<{ now: { total: number, families: Object<string, number> }, days: Array<{ day: string, families: Object<string, number> }> }>}
+ */
+async function fetchClientMix(windowDays, displayTimezone, ignoredPrefixPatterns, dayList) {
+  const [nowResult, dailyResult] = await Promise.all([
+    pool.query(
+      `SELECT d.client_uid, d.client_family, d.user_id
+         FROM tak_devices d
+         JOIN users u ON u.id = d.user_id
+        WHERE d.connected = true
+          AND d.revoked = false
+          AND u.is_team_device = false
+          AND NOT (u.username LIKE ANY($1::text[]))`,
+      [ignoredPrefixPatterns]
+    ),
+    pool.query(
+      `SELECT to_char(a.day, 'YYYY-MM-DD') AS day, a.family, COUNT(DISTINCT a.user_id)::int AS people
+         FROM client_daily_activity a
+         JOIN users u ON u.id = a.user_id
+        WHERE a.day >= ((now() AT TIME ZONE $2)::date - ($1::int - 1))
+          AND u.is_team_device = false
+          AND NOT (u.username LIKE ANY($3::text[]))
+        GROUP BY a.day, a.family`,
+      [windowDays, displayTimezone, ignoredPrefixPatterns]
+    )
+  ]);
+  const peopleByFamily = new Map();
+  const everyone = new Set();
+  for (const row of nowResult.rows) {
+    const family = row.client_family || familyFromClientUid(row.client_uid);
+    if (!peopleByFamily.has(family)) peopleByFamily.set(family, new Set());
+    peopleByFamily.get(family).add(row.user_id);
+    everyone.add(row.user_id);
+  }
+  const nowFamilies = {};
+  for (const [family, people] of peopleByFamily) nowFamilies[family] = people.size;
+  const byDay = new Map(dayList.map((day) => [day, {}]));
+  for (const row of dailyResult.rows) {
+    const bucket = byDay.get(row.day);
+    if (bucket) bucket[row.family] = Number(row.people);
+  }
+  return {
+    now: { total: everyone.size, families: nowFamilies },
+    days: dayList.map((day) => ({ day, families: byDay.get(day) }))
+  };
+}
 
 router.get('/', authenticateToken, authorize, [
   query('window').optional().isInt().toInt()
@@ -127,7 +187,15 @@ router.get('/', authenticateToken, authorize, [
       total_channels: row.total_channels === null ? null : Number(row.total_channels)
     }));
 
-    res.json({ window: windowDays, series });
+    // The client mix is additive: if it cannot be read, the three charts above still load, and the page leaves its
+    // cards out (`clients: null`).
+    let clients = null;
+    try {
+      clients = await fetchClientMix(windowDays, displayTimezone, ignoredPrefixPatterns, series.map((row) => row.day));
+    } catch (clientError) {
+      getLogger().error({ err: clientError }, 'Failed to fetch the client mix for the statistics');
+    }
+    res.json({ window: windowDays, series, clients });
   } catch (error) {
     getLogger().error({ err: error }, 'Failed to fetch statistics');
     res.status(500).json({ error: 'Failed to fetch statistics' });

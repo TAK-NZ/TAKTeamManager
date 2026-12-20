@@ -10,6 +10,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import { statisticsAPI } from '../services/api'
+import { ClientNowCard, ClientDailyCard } from '../components/ClientMixCards'
 import { startVisibilityPausedRefresh } from '../utils/visibilityPausedRefresh'
 
 /**
@@ -137,6 +138,8 @@ export default function Statistics({ user }) {
 
   const [windowDays, setWindowDays] = useState(30)
   const [series, setSeries] = useState([])
+  // The client mix. null: the server could not read it (or is older than this page), so its two cards are left out.
+  const [clients, setClients] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
@@ -155,6 +158,7 @@ export default function Statistics({ user }) {
     try {
       const response = await statisticsAPI.get(windowDays)
       setSeries(response.data?.series || [])
+      setClients(response.data?.clients || null)
       if (showLoading) {
         setError(null)
       }
@@ -246,6 +250,12 @@ export default function Statistics({ user }) {
             left={DAU_LEFT}
             right={DAU_RIGHT}
           />
+          {clients ? (
+            <>
+              <ClientNowCard now={clients.now} />
+              <ClientDailyCard days={clients.days} windowDays={windowDays} />
+            </>
+          ) : null}
           <DualAxisChart
             title="Total users and team devices over time"
             description="Daily snapshot."

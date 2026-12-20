@@ -1,6 +1,6 @@
 {
   "name": "tak-team-manager-client",
-  "version": "2026.12.2",
+  "version": "2026.12.3",
   "type": "module",
   "scripts": {
     "dev": "vite",

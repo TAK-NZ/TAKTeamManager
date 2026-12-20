@@ -2,6 +2,13 @@ const pool = require('../config/database');
 const TakServerService = require('./TakServerService');
 const { candidateClientUids, unionCandidateClientUids } = require('../utils/connectionAlias');
 const { withJobLock, JOB_LOCK_KEYS } = require('../utils/jobLock');
+const {
+  COARSE_FAMILIES,
+  classifyClientFamily,
+  familyFromPlatform,
+  isCoarseFamily,
+  rememberUnrecognisedPlatform
+} = require('../utils/clientFamily');
 const logger = require('../config/logger').createLogger('SubscriptionPoller');
 
 /**
@@ -413,7 +420,7 @@ class SubscriptionPoller {
     // ClientEndpoint.lastStatus disagreeing -- is counted connected here, not
     // just written connected below. These two counts are the poll's own
     // final view of the fleet across BOTH sources, not a write tally.
-    for (const [clientUid, { lastEventTime, connected }] of reportedByUid) {
+    for (const [clientUid, { lastEventTime, connected, takClient }] of reportedByUid) {
       if (connected) counts.connected += 1;
       else counts.disconnected += 1;
 
@@ -439,6 +446,7 @@ class SubscriptionPoller {
         // Inside this same try so a failure is isolated to this uid's poll.
         if (connected) {
           await this.recordDailyActivity(candidates);
+          await this.recordClientFamilySafely(candidates, clientUid, takClient);
         }
       } catch (error) {
         // One bad row must not cost the rest of this poll its updates.
@@ -649,6 +657,82 @@ class SubscriptionPoller {
   }
 
   /**
+   * Statistics/client mix: record which TAK client a connected Device is, for "Connected now" (`tak_devices.client_family`)
+   * and for the daily mix (`client_daily_activity`).
+   *
+   * The family comes from the platform string TAK Server reports for the live connection (`takClient`, merged in by
+   * `mergeSubscriptionFreshness`) and, when that says nothing, from the shape of the Client_Uid
+   * (`server/utils/clientFamily.js`). An EXACT family replaces a COARSE one for the same day and device, and a coarse
+   * family is never written beside an exact one, so a device whose platform string is missing from one poll is not
+   * counted twice. `tak_devices.client_family` is likewise never downgraded from exact to coarse.
+   *
+   * Only non-revoked device rows with a person (`user_id`) are written. Idempotent: ~288 polls a day collapse to one row.
+   *
+   * @param {Array<string>} clientUids  the reported uid's Candidate_Client_Uids
+   * @param {string} reportedUid  the uid TAK Server reported (the Client_Uid shape is read from this)
+   * @param {string|undefined} takClient  `SubscriptionInfo.takClient` of the live connection, when there was one
+   * @returns {Promise<string>} the family recorded
+   */
+  async recordClientFamily(clientUids, reportedUid, takClient) {
+    const family = classifyClientFamily({ takClient, clientUid: reportedUid });
+    const coarse = isCoarseFamily(family);
+    const displayTimezone = process.env.DISPLAY_TIMEZONE || 'Pacific/Auckland';
+    // Never downgrade an exact family already on the row to a coarse one
+    await this.pool.query(
+      `UPDATE tak_devices
+          SET client_family = $2
+        WHERE client_uid = ANY($1::text[])
+          AND revoked = false
+          AND client_family IS DISTINCT FROM $2
+          AND NOT ($3::boolean AND client_family IS NOT NULL AND NOT (client_family = ANY($4::text[])))`,
+      [clientUids, family, coarse, COARSE_FAMILIES]
+    );
+    if (!coarse) {
+      await this.pool.query(
+        `DELETE FROM client_daily_activity
+          WHERE day = (now() AT TIME ZONE $2)::date
+            AND client_uid = ANY($1::text[])
+            AND family = ANY($3::text[])`,
+        [clientUids, displayTimezone, COARSE_FAMILIES]
+      );
+    }
+    await this.pool.query(
+      `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
+       SELECT (now() AT TIME ZONE $2)::date, d.client_uid, $3, d.user_id
+         FROM tak_devices d
+        WHERE d.client_uid = ANY($1::text[])
+          AND d.revoked = false
+          AND d.user_id IS NOT NULL
+          AND ($4::boolean = false OR NOT EXISTS (
+                SELECT 1 FROM client_daily_activity x
+                 WHERE x.day = (now() AT TIME ZONE $2)::date AND x.client_uid = d.client_uid))
+       ON CONFLICT (day, client_uid, family) DO NOTHING`,
+      [clientUids, displayTimezone, family, coarse]
+    );
+    return family;
+  }
+
+  /**
+   * `recordClientFamily`, made harmless: the client mix is a statistic, so a failure here is logged and never touches the
+   * poll's counts, its other writes or the next uid. A platform string no rule recognises is logged ONCE per value (and
+   * only up to a small cap), which is how an operator learns what a real client reports.
+   */
+  async recordClientFamilySafely(clientUids, reportedUid, takClient) {
+    try {
+      const unrecognised = rememberUnrecognisedPlatform(takClient);
+      if (unrecognised) {
+        logger.info(
+          { takClient: unrecognised },
+          'Subscription poll saw a TAK client platform it does not recognise; the Client_Uid shape is used for it'
+        );
+      }
+      await this.recordClientFamily(clientUids, reportedUid, takClient);
+    } catch (error) {
+      logger.warn({ err: error }, 'Failed to record the client family for the statistics; continuing the poll');
+    }
+  }
+
+  /**
    * Sets `connected = false` for the Device_Table rows whose `client_uid` this
    * poll saw no Client_Endpoints_API entry for (Requirement 20.6). Called ONCE
    * per successful run, never on a failed one.
@@ -846,6 +930,17 @@ function mergeSubscriptionFreshness(reportedByUid, liveSubscriptions) {
     // ClientEndpoint.lastStatus can make. OR, never AND: this never turns an
     // already-true value false.
     incumbent.connected = true;
+
+    // The client's own platform string, for the client mix. Several live connections can share a uid, so a platform
+    // string a rule recognises is kept over one it does not, and the first of equals wins.
+    const takClient = typeof subscription.takClient === 'string' ? subscription.takClient.trim() : '';
+    if (
+      takClient !== '' &&
+      (incumbent.takClient === undefined ||
+        (familyFromPlatform(incumbent.takClient) === null && familyFromPlatform(takClient) !== null))
+    ) {
+      incumbent.takClient = takClient;
+    }
 
     const reportMs = subscription.lastReportMilliseconds;
     if (typeof reportMs !== 'number' || !Number.isFinite(reportMs)) continue;

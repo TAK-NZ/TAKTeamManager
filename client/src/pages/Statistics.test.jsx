@@ -34,6 +34,13 @@ vi.mock('recharts', () => {
     ResponsiveContainer: Passthrough,
     LineChart: Passthrough,
     Line,
+    // The client mix cards (components/ClientMixCards.jsx) draw a donut and stacked bars: inert stand-ins, their tables
+    // are what the tests read
+    PieChart: Passthrough,
+    Pie: Passthrough,
+    Cell: () => null,
+    BarChart: Passthrough,
+    Bar: () => null,
     XAxis: () => null,
     YAxis: () => null,
     CartesianGrid: () => null,
@@ -130,6 +137,38 @@ describe('Statistics page', () => {
     )
   })
 
+  describe('client mix cards', () => {
+    const CLIENTS = {
+      now: { total: 3, families: { atak: 2, cloudtak: 2 } },
+      days: [
+        { day: '2026-03-10', families: { atak: 2, cloudtak: 3 } },
+        { day: '2026-03-11', families: { atak: 3, cloudtak: 4, takx: 1 } }
+      ]
+    }
+    const headings = () => Array.from(container.querySelectorAll('figure h2')).map((h) => h.textContent)
+    it('places the two cards directly under the Daily active chart and above the totals charts', async () => {
+      statisticsAPI.get.mockResolvedValue({ data: { window: 30, series: SERIES, clients: CLIENTS } })
+      await mount(GLOBAL_MANAGER)
+      expect(headings()).toEqual([
+        'Daily active (TAK Server connections)',
+        'Connected now, by client',
+        'Daily active, by client',
+        'Total users and team devices over time',
+        'Total teams and channels over time'
+      ])
+    })
+    it('leaves the cards out, and keeps the three charts, when the server sends no client mix', async () => {
+      statisticsAPI.get.mockResolvedValue({ data: { window: 30, series: SERIES, clients: null } })
+      await mount(GLOBAL_MANAGER)
+      expect(headings()).toHaveLength(3)
+      expect(container.textContent).not.toContain('Connected now, by client')
+    })
+    it('keeps the cards current with the chosen window: the daily card names the window in its table', async () => {
+      statisticsAPI.get.mockResolvedValue({ data: { window: 30, series: SERIES, clients: CLIENTS } })
+      await mount(GLOBAL_MANAGER)
+      expect(container.textContent).toContain('30-day window')
+    })
+  })
   it('re-fetches with the chosen window when a window button is clicked', async () => {
     await mount(GLOBAL_MANAGER)
     expect(statisticsAPI.get).toHaveBeenLastCalledWith(30)
