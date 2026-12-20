@@ -173,8 +173,19 @@ const BCH_CHANNEL_CATEGORY_PREFIX = Object.freeze({
  */
 const LOCATION_SHARING_DESCRIPTION_SUFFIX = ' (Bi-directional location sharing)';
 
+/**
+ * The longest a Team Manager login (the `tak_session` cookie) is accepted, in seconds, counted from the sign-in
+ * (the token's `iat`), not renewed by use. 16 hours matches the Authentik web session and CloudTAK's browser
+ * session: it covers a long working day and ends overnight.
+ *
+ * A hard ceiling in code, on top of `JWT_EXPIRES_IN`: `resolveUserFromRequest` refuses any token older than this
+ * even when its own `exp` is later, so a cookie issued before the limit existed (7 days) or a mis-set
+ * `JWT_EXPIRES_IN` cannot give a longer session. A shorter `JWT_EXPIRES_IN` still wins.
+ */
+const MAX_SESSION_AGE_SECONDS = 16 * 60 * 60;
 module.exports = {
   MAX_TEAM_DEPTH,
+  MAX_SESSION_AGE_SECONDS,
   TAK_COLOR_NAMES,
   REGION_CHANNEL_TIER_PREFIX,
   REGION_CHANNEL_TIER_DESCRIPTION_QUALIFIER,

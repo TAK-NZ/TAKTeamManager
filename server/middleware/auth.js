@@ -2,6 +2,8 @@ const jwt = require('jsonwebtoken');
 const pool = require('../config/database');
 const { getLogger } = require('./requestContext');
 const { isEndedByCutoff } = require('../utils/sessionCutoff');
+const { isOlderThanMaxAge } = require('../utils/sessionAge');
+const { MAX_SESSION_AGE_SECONDS } = require('../config/constants');
 
 /**
  * Requirement 13.7: "IF a request to the App fails authorization (403) or
@@ -65,6 +67,13 @@ async function resolveUserFromRequest(req) {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    // A login lasts at most MAX_SESSION_AGE_SECONDS (16 hours) from the sign-in, whatever the token's own `exp` says.
+    // Checked before any database call: a cookie issued under the earlier 7-day setting, or under a mis-set
+    // JWT_EXPIRES_IN, is refused the same as an expired one. Reported as `expired_token` (401, back to the login page).
+    if (isOlderThanMaxAge(decoded.iat, Math.floor(Date.now() / 1000), MAX_SESSION_AGE_SECONDS)) {
+      return { user: null, reason: 'expired_token' };
+    }
 
     // Requirement 3.3: reject any token whose `jti` has been revoked
     // (e.g. via logout). This check runs only after the signature has
@@ -156,7 +165,8 @@ const AUTH_FAILURE_RESPONSES = {
   token_revoked: { status: 401, error: 'Token has been revoked' },
   revocation_check_failed: { status: 401, error: 'Unable to verify token' },
   user_not_found: { status: 401, error: 'User not found' },
-  expired_token: { status: 403, error: 'Invalid token' },
+  // 401, not 403: the client sends a 401 back to the login page, and an expired login is exactly that case
+  expired_token: { status: 401, error: 'Session expired' },
   invalid_signature: { status: 403, error: 'Invalid token' }
 };
 
