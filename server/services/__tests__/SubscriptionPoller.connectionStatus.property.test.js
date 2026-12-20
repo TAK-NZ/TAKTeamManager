@@ -373,6 +373,11 @@ function createModelPool(table, log) {
         return { rowCount: 0 };
       }
 
+      // Statistics/client mix: recordClientFamily() statements. They write neither `connected` nor `last_seen_at`.
+      if (typeof sql === 'string' && (sql.includes('client_daily_activity') || sql.includes('SET client_family'))) {
+        log.clientFamilyStatements = (log.clientFamilyStatements || 0) + 1;
+        return { rowCount: 0 };
+      }
       if (typeof sql !== 'string' || !sql.includes('UPDATE tak_devices')) {
         log.unmodelled.push(String(sql));
         return { rowCount: 0 };
@@ -559,9 +564,10 @@ describe('Property 17: One poll writes current status for every reported UID, in
       expect(log.unmodelled).toEqual([]);
       // One UPDATE per reported uid + one unreported sweep, PLUS one
       // device_daily_activity INSERT per connected entry (the DAU capture,
-      // counted in the model pool above).
+      // counted in the model pool above), PLUS the client mix statements
+      // (also counted there).
       expect(pool.query).toHaveBeenCalledTimes(
-        reportedUids.length + 1 + (log.dailyActivityInserts || 0)
+        reportedUids.length + 1 + (log.dailyActivityInserts || 0) + (log.clientFamilyStatements || 0)
       );
 
       // --- the resulting state ---

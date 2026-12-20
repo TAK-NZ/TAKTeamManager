@@ -173,3 +173,107 @@ describe('GET /api/statistics', () => {
     expect(sql).toContain('COUNT(DISTINCT u.id)');
   });
 });
+
+describe('GET /api/statistics: client mix', () => {
+  const ORIGINAL_TZ = process.env.DISPLAY_TIMEZONE;
+  const ORIGINAL_IGNORED = process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
+  let app;
+  const seriesRows = [
+    { day: '2026-12-19', dau_users: 3, dau_team_devices: 0, total_users: 10, total_teams: 2, total_team_devices: 0, total_channels: 4 },
+    { day: '2026-12-20', dau_users: 4, dau_team_devices: 0, total_users: 10, total_teams: 2, total_team_devices: 0, total_channels: 4 }
+  ];
+  /** Routes each statement to its own canned rows, by what it reads. */
+  const backPool = ({ now = [], daily = [], failClients = false } = {}) => {
+    pool.query.mockImplementation(async (sql) => {
+      if (sql.includes('FROM client_daily_activity')) {
+        if (failClients) throw new Error('clients down');
+        return { rows: daily };
+      }
+      if (sql.includes('d.client_family')) {
+        if (failClients) throw new Error('clients down');
+        return { rows: now };
+      }
+      return { rows: seriesRows };
+    });
+  };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.DISPLAY_TIMEZONE = 'Pacific/Auckland';
+    delete process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
+    app = buildApp();
+  });
+  afterEach(() => {
+    if (ORIGINAL_TZ === undefined) delete process.env.DISPLAY_TIMEZONE;
+    else process.env.DISPLAY_TIMEZONE = ORIGINAL_TZ;
+    if (ORIGINAL_IGNORED === undefined) delete process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
+    else process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES = ORIGINAL_IGNORED;
+  });
+  it('counts people per family connected now, distinct people in the total, from the stored family or else the Client_Uid shape', async () => {
+    backPool({
+      now: [
+        { client_uid: 'ANDROID-1', client_family: 'atak', user_id: 1 },
+        { client_uid: 'ANDROID-2', client_family: 'atak', user_id: 2 },
+        // the same person on a second ATAK device counts once in the family
+        { client_uid: 'ANDROID-3', client_family: 'atak', user_id: 2 },
+        // no family stored yet: read from the uid shape (coarse), and a v4 UUID is iOS
+        { client_uid: 'CE17C84D-9700-4080-BA5A-44AF51809453', client_family: null, user_id: 3 },
+        // person 1 is also on CloudTAK: in both families, once in the total
+        { client_uid: 'one@example.test (Web)', client_family: 'cloudtak', user_id: 1 }
+      ]
+    });
+    const res = await request(app).get('/api/statistics').query({ window: 8 });
+    expect(res.status).toBe(200);
+    expect(res.body.clients.now).toEqual({
+      total: 3,
+      families: { atak: 2, uid_ios: 1, cloudtak: 1 }
+    });
+  });
+  it('returns one entry per day of the series (gap-filled, same order), with the counts of that day', async () => {
+    backPool({
+      daily: [
+        { day: '2026-12-20', family: 'atak', people: 3 },
+        { day: '2026-12-20', family: 'cloudtak', people: 5 },
+        { day: '2026-12-19', family: 'atak', people: 2 },
+        // outside the window's day list: ignored, never invented as a day
+        { day: '2026-01-01', family: 'atak', people: 9 }
+      ]
+    });
+    const res = await request(app).get('/api/statistics').query({ window: 8 });
+    expect(res.body.clients.days).toEqual([
+      { day: '2026-12-19', families: { atak: 2 } },
+      { day: '2026-12-20', families: { atak: 3, cloudtak: 5 } }
+    ]);
+    expect(res.body.series).toHaveLength(2);
+  });
+  it('gives empty maps, not an error, when nothing is connected and nothing was recorded', async () => {
+    backPool();
+    const res = await request(app).get('/api/statistics');
+    expect(res.body.clients).toEqual({
+      now: { total: 0, families: {} },
+      days: [{ day: '2026-12-19', families: {} }, { day: '2026-12-20', families: {} }]
+    });
+  });
+  it('counts human users only: team devices out, ignored-prefix usernames out, for both reads', async () => {
+    process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES = 'etl-,ak-';
+    backPool();
+    await request(app).get('/api/statistics').query({ window: 30 });
+    const nowCall = pool.query.mock.calls.find(([sql]) => sql.includes('d.client_family'));
+    const dailyCall = pool.query.mock.calls.find(([sql]) => sql.includes('FROM client_daily_activity'));
+    for (const [sql] of [nowCall, dailyCall]) {
+      expect(sql).toContain('JOIN users u');
+      expect(sql).toContain('u.is_team_device = false');
+      expect(sql).toContain('LIKE ANY');
+    }
+    expect(nowCall[0]).toContain('d.connected = true');
+    expect(nowCall[0]).toContain('d.revoked = false');
+    expect(nowCall[1]).toEqual([['etl-%', 'ak-%']]);
+    expect(dailyCall[1]).toEqual([30, 'Pacific/Auckland', ['etl-%', 'ak-%']]);
+  });
+  it('still answers the three charts, with clients: null, when the client mix cannot be read', async () => {
+    backPool({ failClients: true });
+    const res = await request(app).get('/api/statistics');
+    expect(res.status).toBe(200);
+    expect(res.body.series).toHaveLength(2);
+    expect(res.body.clients).toBeNull();
+  });
+});

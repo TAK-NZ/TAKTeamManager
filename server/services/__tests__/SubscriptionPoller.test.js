@@ -968,6 +968,13 @@ function backPoolWith(table) {
       return { rowCount };
     }
 
+    // Statistics/client mix: recordClientFamily() writes tak_devices.client_family and client_daily_activity beside the
+    // per-uid write. Modelled as a no-op here (its own unit tests assert the SQL and params); it touches neither
+    // `connected` nor `last_seen_at`.
+    if (typeof sql === 'string' && (sql.includes('client_daily_activity') || sql.includes('SET client_family'))) {
+      return { rowCount: 0 };
+    }
+
     if (typeof sql !== 'string' || !sql.includes('UPDATE tak_devices')) {
       throw new Error(`Unexpected statement issued by SubscriptionPoller: ${sql}`);
     }
@@ -2005,5 +2012,103 @@ describe('SubscriptionPoller.recordDailyActivity (Statistics/DAU capture)', () =
     expect(sql).toContain('ON CONFLICT (day, client_uid) DO NOTHING'); // idempotent per poll/day
     expect(params[0]).toEqual(['uid-1', 'uid-1 (Web)']); // the candidate uids
     expect(params[1]).toBe('Pacific/Auckland');
+  });
+});
+
+/**
+ * Statistics/client mix: the platform string of a live connection is carried from
+ * `mergeSubscriptionFreshness()` to `recordClientFamily()`, which writes the family.
+ */
+describe('mergeSubscriptionFreshness: takClient for the client mix', () => {
+  const entry = () => ({ lastEventTime: null, connected: false });
+  it('keeps the platform string of the live connection on the matching entry', () => {
+    const reported = new Map([['ANDROID-abc', entry()]]);
+    mergeSubscriptionFreshness(reported, [{ clientUid: 'ANDROID-abc', takClient: ' ATAK-CIV ' }]);
+    expect(reported.get('ANDROID-abc').takClient).toBe('ATAK-CIV');
+  });
+  it('ignores an empty platform string and a uid that was not reported', () => {
+    const reported = new Map([['u1', entry()]]);
+    mergeSubscriptionFreshness(reported, [
+      { clientUid: 'u1', takClient: '   ' },
+      { clientUid: 'other', takClient: 'ATAK-CIV' }
+    ]);
+    expect(reported.get('u1').takClient).toBeUndefined();
+    expect(reported.has('other')).toBe(false);
+  });
+  it('prefers a platform string a rule recognises over one it does not, and the first of equals', () => {
+    const reported = new Map([['u1', entry()]]);
+    mergeSubscriptionFreshness(reported, [
+      { clientUid: 'u1', takClient: 'SomethingNew' },
+      { clientUid: 'u1', takClient: 'ATAK-CIV' },
+      { clientUid: 'u1', takClient: 'TAKX-CIV' }
+    ]);
+    expect(reported.get('u1').takClient).toBe('ATAK-CIV');
+  });
+});
+describe('SubscriptionPoller.recordClientFamily (Statistics/client mix capture)', () => {
+  const ORIGINAL_TZ = process.env.DISPLAY_TIMEZONE;
+  const COARSE = ['uid_android', 'uid_ios', 'uid_windows', 'other'];
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.DISPLAY_TIMEZONE = 'Pacific/Auckland';
+    pool.query.mockResolvedValue({ rowCount: 1 });
+  });
+  afterEach(() => {
+    if (ORIGINAL_TZ === undefined) delete process.env.DISPLAY_TIMEZONE;
+    else process.env.DISPLAY_TIMEZONE = ORIGINAL_TZ;
+  });
+  const statements = () => pool.query.mock.calls.map(([sql, params]) => ({ sql, params }));
+  it('writes an EXACT family from the platform string: updates the device, drops a coarse row of today, inserts the exact one', async () => {
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    const family = await poller.recordClientFamily(['ANDROID-abc'], 'ANDROID-abc', 'ATAK-CIV');
+    expect(family).toBe('atak');
+    const [update, del, insert] = statements();
+    expect(update.sql).toContain('UPDATE tak_devices');
+    expect(update.sql).toContain('SET client_family = $2');
+    expect(update.sql).toContain('revoked = false');
+    expect(update.params).toEqual([['ANDROID-abc'], 'atak', false, COARSE]);
+    expect(del.sql).toContain('DELETE FROM client_daily_activity');
+    expect(del.sql).toContain('family = ANY($3::text[])');
+    expect(del.params).toEqual([['ANDROID-abc'], 'Pacific/Auckland', COARSE]);
+    expect(insert.sql).toContain('INSERT INTO client_daily_activity');
+    expect(insert.sql).toContain('(now() AT TIME ZONE $2)::date');
+    expect(insert.sql).toContain('d.revoked = false');
+    expect(insert.sql).toContain('d.user_id IS NOT NULL');
+    expect(insert.sql).toContain('ON CONFLICT (day, client_uid, family) DO NOTHING');
+    expect(insert.params).toEqual([['ANDROID-abc'], 'Pacific/Auckland', 'atak', false]);
+  });
+  it('writes a COARSE family only when no row exists for that device today, and never drops an exact one', async () => {
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    const family = await poller.recordClientFamily(['ANDROID-abc'], 'ANDROID-abc', 'unknown');
+    expect(family).toBe('uid_android');
+    const all = statements();
+    expect(all).toHaveLength(2); // no DELETE
+    expect(all.some(({ sql }) => sql.includes('DELETE'))).toBe(false);
+    const [update, insert] = all;
+    expect(update.sql).toContain('NOT ($3::boolean AND client_family IS NOT NULL AND NOT (client_family = ANY($4::text[])))');
+    expect(update.params).toEqual([['ANDROID-abc'], 'uid_android', true, COARSE]);
+    expect(insert.sql).toContain('NOT EXISTS');
+    expect(insert.params).toEqual([['ANDROID-abc'], 'Pacific/Auckland', 'uid_android', true]);
+  });
+  it('classifies a CloudTAK connection as cloudtak from either source', async () => {
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    expect(await poller.recordClientFamily(['a@b.test (Web)'], 'a@b.test (Web)', 'ATAK-CloudTAK')).toBe('cloudtak');
+    expect(await poller.recordClientFamily(['a@b.test (Web)'], 'a@b.test (Web)', undefined)).toBe('cloudtak');
+  });
+  it('recordClientFamilySafely logs and swallows a failure, so a statistic never costs the poll anything', async () => {
+    pool.query.mockRejectedValue(new Error('boom'));
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    await expect(poller.recordClientFamilySafely(['u1'], 'u1', 'ATAK-CIV')).resolves.toBeUndefined();
+    expect(mockLoggerInstance.warn).toHaveBeenCalled();
+  });
+  it('logs an unrecognised platform string once', async () => {
+    const { resetUnrecognisedPlatforms } = require('../../utils/clientFamily');
+    resetUnrecognisedPlatforms();
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    await poller.recordClientFamilySafely(['u1'], 'u1', 'BrandNewClient');
+    await poller.recordClientFamilySafely(['u1'], 'u1', 'BrandNewClient');
+    const unrecognised = mockLoggerInstance.info.mock.calls.filter(([, message]) => /does not recognise/.test(message));
+    expect(unrecognised).toHaveLength(1);
+    expect(unrecognised[0][0]).toEqual({ takClient: 'BrandNewClient' });
   });
 });
