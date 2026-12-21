@@ -94,13 +94,14 @@ export function ClientTooltip({ active, payload, label, families }) {
   )
 }
 export function ClientNowCard({ now }) {
-  const { total, rowsTotal, rows } = nowRows(now)
+  const { total, rows } = nowRows(now)
   return (
-    <figure className="card" aria-label="Connected now, by client">
+    <figure className="card" aria-label="Connected now, by device">
       <figcaption>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Connected now, by client</h2>
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Connected now, by device</h2>
         <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-          People connected to the TAK Server at this moment, per kind of client. Not affected by the time window.
+          Devices and CloudTAK sessions connected to the TAK Server at this moment, per kind of client. The same person on
+          two devices or two CloudTAK sessions at once counts twice. Not affected by the time window.
         </p>
       </figcaption>
       {rows.length === 0 ? (
@@ -133,11 +134,11 @@ export function ClientNowCard({ now }) {
             </div>
           </div>
           <table className="w-full text-sm">
-            <caption className="sr-only">People connected now, by client</caption>
+            <caption className="sr-only">Devices connected now, by client</caption>
             <thead>
               <tr className="border-b border-gray-200 text-left text-gray-600 dark:border-gray-700 dark:text-gray-400">
                 <th scope="col" className="py-1.5 font-medium">Client</th>
-                <th scope="col" className="py-1.5 text-right font-medium">People</th>
+                <th scope="col" className="py-1.5 text-right font-medium">Devices</th>
                 <th scope="col" className="py-1.5 text-right font-medium">Share</th>
               </tr>
             </thead>
@@ -160,11 +161,6 @@ export function ClientNowCard({ now }) {
           </table>
         </div>
       )}
-      {rowsTotal > total ? (
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-          A person on more than one kind of client is counted in each, so the rows add up to more than the total.
-        </p>
-      ) : null}
     </figure>
   )
 }
@@ -179,13 +175,14 @@ export function ClientDailyCard({ days, windowDays }) {
   const lastDays = rows.slice(-TABLE_DAYS)
   const dayTotals = Object.fromEntries(rows.map((row) => [row.date, families.reduce((sum, f) => sum + row[f.key], 0)]))
   return (
-    <figure className="card" aria-label="Daily active, by client">
+    <figure className="card" aria-label="Daily active, by device">
       <figcaption>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Daily active, by client</h2>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Daily active, by device</h2>
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-              People who connected each day, per kind of client.
+              Devices and CloudTAK sessions that connected each day, per kind of client. The same person on two devices
+              or two CloudTAK sessions the same day counts twice.
             </p>
           </div>
           {families.length > 0 ? (
@@ -253,7 +250,7 @@ export function ClientDailyCard({ days, windowDays }) {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-xs">
               <caption className="mb-1 text-left text-sm font-medium text-gray-700 dark:text-gray-300">
-                {percent ? 'Percent of people each day' : 'People each day'}, last {lastDays.length} {lastDays.length === 1 ? 'day' : 'days'}, and each client's share of the {windowDays}-day window
+                {percent ? 'Percent of devices each day' : 'Devices each day'}, last {lastDays.length} {lastDays.length === 1 ? 'day' : 'days'}, and each client's share of the {windowDays}-day window
               </caption>
               <thead>
                 <tr className="border-b border-gray-200 text-left text-gray-600 dark:border-gray-700 dark:text-gray-400">
@@ -282,7 +279,7 @@ export function ClientDailyCard({ days, windowDays }) {
             </table>
           </div>
           <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-            A person on more than one kind of client is counted in each that day. Hatched entries could only be read from the client's UID, so the client is not identified.
+            Hatched entries could only be read from the client's UID, so the client is not identified.
           </p>
         </>
       )}

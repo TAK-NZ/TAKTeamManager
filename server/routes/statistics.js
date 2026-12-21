@@ -50,22 +50,23 @@ const ALLOWED_WINDOWS = Object.freeze([8, 30, 90, 365]);
 /**
  * The client mix: which TAK client people connect with (server/utils/clientFamily.js).
  *
- *   now   people connected at this moment, per Client_Family. `tak_devices.client_family` (written by the
- *         Subscription_Poller while a device is connected) decides; a device with none yet is read from the shape of its
- *         Client_Uid. `total` is DISTINCT people, so it can be lower than the sum of the families (a person on two kinds
- *         of client is in both).
- *   days  per calendar day of the window (gap-filled, oldest to newest), people per family from
- *         `client_daily_activity`.
+ *   now   device/session instances connected at this moment, per Client_Family. `tak_devices.client_family` (written by
+ *         the Subscription_Poller while a device is connected) decides; a device with none yet is read from the shape of
+ *         its Client_Uid. `total` is the sum of the families by construction (every row is one device/connection, so the
+ *         same person on two devices or two kinds of client counts twice).
+ *   days  per calendar day of the window (gap-filled, oldest to newest), device-days per family from
+ *         `client_daily_activity` -- its primary key is (day, client_uid, family), so counting rows already counts
+ *         distinct devices per day.
  *
  * The same population as the Users series: human users only (`is_team_device = false`), ignored-prefix usernames left
- * out. Families with no people are omitted from the maps.
+ * out. Families with no instances are omitted from the maps.
  *
  * @returns {Promise<{ now: { total: number, families: Object<string, number> }, days: Array<{ day: string, families: Object<string, number> }> }>}
  */
 async function fetchClientMix(windowDays, displayTimezone, ignoredPrefixPatterns, dayList) {
   const [nowResult, dailyResult] = await Promise.all([
     pool.query(
-      `SELECT d.client_uid, d.client_family, d.user_id
+      `SELECT d.client_uid, d.client_family, d.user_id, u.username
          FROM tak_devices d
          JOIN users u ON u.id = d.user_id
         WHERE d.connected = true
@@ -75,7 +76,7 @@ async function fetchClientMix(windowDays, displayTimezone, ignoredPrefixPatterns
       [ignoredPrefixPatterns]
     ),
     pool.query(
-      `SELECT to_char(a.day, 'YYYY-MM-DD') AS day, a.family, COUNT(DISTINCT a.user_id)::int AS people
+      `SELECT to_char(a.day, 'YYYY-MM-DD') AS day, a.family, COUNT(*)::int AS people
          FROM client_daily_activity a
          JOIN users u ON u.id = a.user_id
         WHERE a.day >= ((now() AT TIME ZONE $2)::date - ($1::int - 1))
@@ -85,23 +86,19 @@ async function fetchClientMix(windowDays, displayTimezone, ignoredPrefixPatterns
       [windowDays, displayTimezone, ignoredPrefixPatterns]
     )
   ]);
-  const peopleByFamily = new Map();
-  const everyone = new Set();
+  const nowFamilies = {};
   for (const row of nowResult.rows) {
     const family = row.client_family || familyFromClientUid(row.client_uid);
-    if (!peopleByFamily.has(family)) peopleByFamily.set(family, new Set());
-    peopleByFamily.get(family).add(row.user_id);
-    everyone.add(row.user_id);
+    nowFamilies[family] = (nowFamilies[family] || 0) + 1;
   }
-  const nowFamilies = {};
-  for (const [family, people] of peopleByFamily) nowFamilies[family] = people.size;
+  const total = Object.values(nowFamilies).reduce((sum, count) => sum + count, 0);
   const byDay = new Map(dayList.map((day) => [day, {}]));
   for (const row of dailyResult.rows) {
     const bucket = byDay.get(row.day);
     if (bucket) bucket[row.family] = Number(row.people);
   }
   return {
-    now: { total: everyone.size, families: nowFamilies },
+    now: { total, families: nowFamilies },
     days: dayList.map((day) => ({ day, families: byDay.get(day) }))
   };
 }

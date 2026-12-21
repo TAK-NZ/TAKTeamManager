@@ -5,7 +5,8 @@
  *   - an exact family replaces a coarse one of the same device and day, and a coarse one is never written beside it;
  *   - `tak_devices.client_family` is never downgraded from exact to coarse;
  *   - a revoked device and a device with no person are not recorded;
- *   - the read counts distinct people, leaves team devices and ignored-prefix usernames out, and gap-fills the days.
+ *   - the read counts device/connection instances (not distinct people), leaves team devices and ignored-prefix
+ *     usernames out, and gap-fills the days.
  *
  * Excluded from `npm test` (`*.integration.test.js`). Run explicitly:
  *
@@ -136,21 +137,21 @@ describe('client mix against a real database', () => {
     await poller.recordClientFamily(['etl-volcano (ETL)'], 'etl-volcano (ETL)', 'ATAK-CloudTAK');
     await poller.recordClientFamily(['ANDROID-teamdev'], 'ANDROID-teamdev', 'ATAK-CIV');
   });
-  it('GET /api/statistics counts distinct people per family connected now, humans only', async () => {
+  it('GET /api/statistics counts device/connection instances per family connected now, humans only', async () => {
     const res = await request(app).get('/api/statistics').query({ window: 8 });
     expect(res.status).toBe(200);
-    // alice: atak (two devices, once) + cloudtak. bob: atak + uid_ios. The etl- user and the team device are left out.
-    expect(res.body.clients.now).toEqual({ total: 2, families: { atak: 2, cloudtak: 1, uid_ios: 1 } });
+    // alice: atak (two devices, both counted) + cloudtak. bob: atak + uid_ios. The etl- user and the team device are left out.
+    expect(res.body.clients.now).toEqual({ total: 5, families: { atak: 3, cloudtak: 1, uid_ios: 1 } });
   });
   it('GET /api/statistics gives the window day by day, with today counted and the other days empty', async () => {
     const res = await request(app).get('/api/statistics').query({ window: 8 });
     const days = res.body.clients.days;
     expect(days).toHaveLength(8);
     expect(days.map((d) => d.day)).toEqual(res.body.series.map((s) => s.day));
-    expect(days[days.length - 1].families).toEqual({ atak: 2, cloudtak: 1, uid_ios: 1 });
+    expect(days[days.length - 1].families).toEqual({ atak: 3, cloudtak: 1, uid_ios: 1 });
     expect(days.slice(0, -1).every((d) => Object.keys(d.families).length === 0)).toBe(true);
   });
-  it('a past day inside the window is counted from client_daily_activity, one person once per family', async () => {
+  it('a past day inside the window is counted from client_daily_activity, one row per device-day, even for the same person', async () => {
     await pool.query(
       `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
        SELECT (now() AT TIME ZONE 'Pacific/Auckland')::date - 2, u, 'atak', $1 FROM unnest(ARRAY['A1','A2']) u`,
@@ -158,6 +159,6 @@ describe('client mix against a real database', () => {
     );
     const res = await request(app).get('/api/statistics').query({ window: 8 });
     const twoDaysAgo = res.body.clients.days[res.body.clients.days.length - 3];
-    expect(twoDaysAgo.families).toEqual({ atak: 1 });
+    expect(twoDaysAgo.families).toEqual({ atak: 2 });
   });
 });

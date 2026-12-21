@@ -42,7 +42,7 @@ describe('client mix cards', () => {
   const cells = (row) => Array.from(row.querySelectorAll('th, td')).map((c) => c.textContent.replace(/\s+/g, ' ').trim())
   const rowsOf = () => Array.from(container.querySelectorAll('tbody tr')).map(cells)
   describe('ClientNowCard', () => {
-    it('lists the families with people, in order, with people and share, and the distinct total', async () => {
+    it('lists the families with devices, in order, with devices and share, and the total', async () => {
       await mount(<ClientNowCard now={{ total: 5, families: { cloudtak: 3, atak: 2, takx: 0 } }} />)
       expect(rowsOf()).toEqual([
         ['ATAK', '2', '40%'],
@@ -51,9 +51,9 @@ describe('client mix cards', () => {
       ])
       expect(container.textContent).toContain('connected')
     })
-    it('says that rows can add up to more than the total only when they do', async () => {
-      await mount(<ClientNowCard now={{ total: 3, families: { atak: 2, cloudtak: 2 } }} />)
-      expect(container.textContent).toContain('counted in each')
+    it('never says a client is "counted in each" -- that footnote no longer applies to device counting', async () => {
+      await mount(<ClientNowCard now={{ total: 3, families: { atak: 2, cloudtak: 1 } }} />)
+      expect(container.textContent).not.toContain('counted in each')
       await act(async () => { root.render(<ClientNowCard now={{ total: 4, families: { atak: 2, cloudtak: 2 } }} />) })
       expect(container.textContent).not.toContain('counted in each')
     })
@@ -115,6 +115,11 @@ describe('client mix cards', () => {
       expect(legend).toEqual(['iOS (client not identified)', 'Other / unknown'])
       expect(container.querySelector('[data-bar="uid_ios"]').getAttribute('data-fill')).toBe('url(#client-mix-hatch-uid_ios)')
       expect(container.querySelector('[data-bar="other"]').getAttribute('data-fill')).toBe('#9CA3AF')
+    })
+    it('never says a client is "counted in each that day" -- that footnote no longer applies to device counting, and still names the hatched entries', async () => {
+      await mount(<ClientDailyCard days={DAYS} windowDays={30} />)
+      expect(container.textContent).not.toContain('counted in each that day')
+      expect(container.textContent).toContain("Hatched entries could only be read from the client's UID, so the client is not identified.")
     })
     it('says so when nothing was recorded in the window, with no switch and no table', async () => {
       await mount(<ClientDailyCard days={[{ day: '2026-12-10', families: {} }]} windowDays={8} />)

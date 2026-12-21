@@ -208,24 +208,38 @@ describe('GET /api/statistics: client mix', () => {
     if (ORIGINAL_IGNORED === undefined) delete process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
     else process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES = ORIGINAL_IGNORED;
   });
-  it('counts people per family connected now, distinct people in the total, from the stored family or else the Client_Uid shape', async () => {
+  it('counts device/connection instances per family connected now, the total being the sum of the families, from the stored family or else the Client_Uid shape', async () => {
     backPool({
       now: [
         { client_uid: 'ANDROID-1', client_family: 'atak', user_id: 1 },
         { client_uid: 'ANDROID-2', client_family: 'atak', user_id: 2 },
-        // the same person on a second ATAK device counts once in the family
+        // the same person on a second ATAK device counts twice in the family: no within-family dedup by person
         { client_uid: 'ANDROID-3', client_family: 'atak', user_id: 2 },
         // no family stored yet: read from the uid shape (coarse), and a v4 UUID is iOS
         { client_uid: 'CE17C84D-9700-4080-BA5A-44AF51809453', client_family: null, user_id: 3 },
-        // person 1 is also on CloudTAK: in both families, once in the total
+        // person 1 is also on CloudTAK: counted in both families, and in the total twice
         { client_uid: 'one@example.test (Web)', client_family: 'cloudtak', user_id: 1 }
       ]
     });
     const res = await request(app).get('/api/statistics').query({ window: 8 });
     expect(res.status).toBe(200);
     expect(res.body.clients.now).toEqual({
-      total: 3,
-      families: { atak: 2, uid_ios: 1, cloudtak: 1 }
+      total: 5,
+      families: { atak: 3, uid_ios: 1, cloudtak: 1 }
+    });
+  });
+  it('counts both devices of one person in the same family connected now: no within-family-by-person dedup', async () => {
+    backPool({
+      now: [
+        { client_uid: 'ANDROID-1', client_family: 'atak', user_id: 1 },
+        { client_uid: 'ANDROID-2', client_family: 'atak', user_id: 1 }
+      ]
+    });
+    const res = await request(app).get('/api/statistics').query({ window: 8 });
+    expect(res.status).toBe(200);
+    expect(res.body.clients.now).toEqual({
+      total: 2,
+      families: { atak: 2 }
     });
   });
   it('returns one entry per day of the series (gap-filled, same order), with the counts of that day', async () => {

@@ -47,23 +47,21 @@ export function percentOf(part, whole) {
   return whole > 0 ? Math.round((part / whole) * 100) : 0
 }
 /**
- * Rows for "Connected now": only families with people in them, in display order.
- * `share` is the family's part of the rows, so the shares add up to about 100%. A person on two kinds of client is in
- * both rows, which is why `rowsTotal` can exceed `total` (the distinct people).
+ * Rows for "Connected now": only families with instances in them, in display order.
+ * `share` is the family's part of the total, so the shares add up to about 100%.
  *
  * @param {{ total?: number, families?: Object<string, number> }|null|undefined} now
  */
 export function nowRows(now) {
   const families = now && typeof now.families === 'object' && now.families ? now.families : {}
   const keys = orderedKeys(Object.keys(families).filter((key) => count(families[key]) > 0))
-  const rowsTotal = keys.reduce((sum, key) => sum + count(families[key]), 0)
+  const total = count(now && now.total)
   return {
-    total: count(now && now.total),
-    rowsTotal,
+    total,
     rows: keys.map((key) => ({
       ...metaFor(key),
       people: count(families[key]),
-      share: percentOf(count(families[key]), rowsTotal)
+      share: percentOf(count(families[key]), total)
     }))
   }
 }

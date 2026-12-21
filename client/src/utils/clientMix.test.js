@@ -25,16 +25,14 @@ describe('CLIENT_FAMILIES', () => {
   })
 })
 describe('nowRows', () => {
-  it('keeps only families with people, in display order, with shares of the rows', () => {
-    const { total, rowsTotal, rows } = nowRows({ total: 3, families: { cloudtak: 1, atak: 2, takx: 0, itak: 1 } })
+  it('keeps only families with instances, in display order, with shares of the total', () => {
+    const { total, rows } = nowRows({ total: 4, families: { cloudtak: 1, atak: 2, takx: 0, itak: 1 } })
     expect(rows.map((r) => [r.key, r.people, r.share])).toEqual([['atak', 2, 50], ['itak', 1, 25], ['cloudtak', 1, 25]])
-    expect(rowsTotal).toBe(4)
-    // a person on two kinds of client is in both rows: the distinct total is lower than the rows add up to
-    expect(total).toBe(3)
+    expect(total).toBe(4)
   })
   it('is empty and safe for nothing, null, or junk', () => {
     for (const input of [undefined, null, {}, { families: null }, { total: 'x', families: { atak: 'many', itak: -2 } }]) {
-      expect(nowRows(input)).toEqual({ total: 0, rowsTotal: 0, rows: [] })
+      expect(nowRows(input)).toEqual({ total: 0, rows: [] })
     }
   })
   it('keeps a family key it does not know, as itself, after the known ones', () => {
