@@ -69,9 +69,9 @@ describe('getOfflineMapsRegion', () => {
     expect(getOfflineMapsRegion({ AWS_REGION: 'us-east-1' })).toBe('us-east-1');
   });
 
-  it('falls back to us-west-2 when nothing is set', () => {
-    expect(getOfflineMapsRegion({})).toBe('us-west-2');
-    expect(getOfflineMapsRegion({ OFFLINE_MAPS_S3_REGION: '  ', AWS_REGION: '' })).toBe('us-west-2');
+  it('returns null when nothing is set (never a guessed region)', () => {
+    expect(getOfflineMapsRegion({})).toBeNull();
+    expect(getOfflineMapsRegion({ OFFLINE_MAPS_S3_REGION: '  ', AWS_REGION: '' })).toBeNull();
   });
 });
 

@@ -2,7 +2,7 @@
 import * as cdk from 'aws-cdk-lib';
 import { TakTeamManagerStack } from '../lib/tak-team-manager-stack';
 import { applyContextOverrides } from '../lib/utils/context-overrides';
-import { DEFAULT_AWS_REGION } from '../lib/utils/constants';
+import { resolveRegion } from '../lib/utils/resolve-region';
 import { generateStandardTags } from '../lib/utils/tag-helpers';
 
 const app = new cdk.App();
@@ -38,7 +38,7 @@ new TakTeamManagerStack(app, stackName, {
   envConfig: finalEnvConfig,
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
-    region: process.env.CDK_DEFAULT_REGION || defaults?.region || DEFAULT_AWS_REGION
+    region: resolveRegion(process.env.CDK_DEFAULT_REGION, defaults?.region)
   },
   tags: generateStandardTags(finalEnvConfig, envName as 'prod' | 'dev-test', defaults)
 });

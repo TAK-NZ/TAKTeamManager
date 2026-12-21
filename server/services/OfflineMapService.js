@@ -105,19 +105,24 @@ class OfflineMapService {
   constructor(options = {}) {
     this.env = options.env || process.env;
     this.bucket = options.bucket !== undefined ? options.bucket : getOfflineMapsBucket(this.env);
-    this.region = getOfflineMapsRegion(this.env);
+    this.region = options.region !== undefined ? options.region : getOfflineMapsRegion(this.env);
     this.ttlSeconds = getOfflineMapsUrlTtlSeconds(this.env);
-    // Credentials resolve via the SDK default chain (instance/task role).
-    this.s3Client = options.s3Client || new S3Client({ region: this.region });
+    // Credentials resolve via the SDK default chain (instance/task role). `this.region` may be
+    // `null` when unconfigured (see `isConfigured`) -- passed as `undefined` here rather than
+    // `null`, which the SDK would reject, so construction itself never throws; no call is ever
+    // attempted on this client before a route checks `isConfigured()`.
+    this.s3Client = options.s3Client || new S3Client({ region: this.region || undefined });
   }
 
   /**
-   * Whether the service has a bucket configured. A caller (route) uses this to
-   * answer 503 "enabled but not wired up" distinctly from a runtime S3 error.
+   * Whether the service has both a bucket AND a region configured. A caller (route) uses this to
+   * answer 503 "enabled but not wired up" distinctly from a runtime S3 error -- never presigns a
+   * URL, or even issues an S3 call, against a guessed region.
    * @returns {boolean}
    */
   isConfigured() {
-    return typeof this.bucket === 'string' && this.bucket.length > 0;
+    return typeof this.bucket === 'string' && this.bucket.length > 0
+      && typeof this.region === 'string' && this.region.length > 0;
   }
 
   /**
