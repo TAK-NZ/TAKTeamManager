@@ -154,6 +154,7 @@ npm run deploy:prod -- --context usePreBuiltImages=true
 - **[⚡ Quick Reference](docs/QUICK_REFERENCE.md)** - Fast deployment commands and environment comparison
 - **[⚙️ Configuration Guide](docs/PARAMETERS.md)** - Complete configuration management reference
 - **[🔧 AWS & GitHub Setup](docs/AWS_GITHUB_SETUP.md)** - CI/CD, GitHub Actions, and multi-account OIDC configuration
+- **[🛡 AWS WAF](docs/WAF.md)** - The web ACL on the load balancer: its rules, their limits, and how to move a rule from `count` to `block`
 - **[🐳 Docker Image Strategy](docs/DOCKER_IMAGE_STRATEGY.md)** - Hybrid image strategy for fast CI/CD and flexible development
 - **[👥 End-User Guide](docs/END-USER-DOCS.md)** - Day-to-day guide for team members and team admins
 - **[📈 Authentik Scaling Lessons](docs/authentik-scaling-lessons.md)** - Operational lessons from scaling against Authentik
