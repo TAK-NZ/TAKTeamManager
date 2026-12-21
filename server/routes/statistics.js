@@ -12,13 +12,14 @@ const router = express.Router();
 /**
  * server/routes/statistics.js
  *
- * `GET /api/statistics?window=8|30|90|365` — Global_Manager-only time series
- * backing the Statistics page. Authorization is enforced centrally by
- * `authorize.js` via the Permission_Registry's `statistics:read` entry
- * (resolved through `roleDefaults.global_manager: ['*']`, NOT in
- * `authenticated_user`), the same Global-Manager-only gate shape as
- * `audit_log:read` / `admin:stats:read` — no inline `is_global_manager`
- * check is duplicated here.
+ * `GET /api/statistics?window=8|30|90|365` — time series backing the
+ * Statistics page. Authorization is enforced centrally by `authorize.js`
+ * via the Permission_Registry's `statistics:read` entry, which is a STATIC
+ * GRANT TO EVERY AUTHENTICATED USER (`roleDefaults.authenticated_user`) —
+ * unlike the Global_Manager-only `audit_log:read` / `admin:stats:read`.
+ * That is a deliberate, documented choice (deployment-wide aggregate counts
+ * only, no per-user or per-team detail). No inline role check is duplicated
+ * here.
  *
  * Returns one row per calendar day across the window (oldest → newest), with
  * every day in range present (gap-filled) so the client charts a continuous

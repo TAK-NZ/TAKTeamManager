@@ -42,9 +42,18 @@ RUN npm ci --omit=dev
 # keeps rejectUnauthorized:true (no verification weakening) and works in every
 # region. `ca-certificates` is required so wget can validate the truststore
 # host's own (public) TLS cert while downloading.
+#
+# The download is checked against a pinned SHA-256, so a changed or tampered bundle fails the build instead of being
+# trusted for every database connection. AWS adds certificate authorities to this bundle from time to time (the file at
+# that URL was last modified 2026-10-14). When the build stops here, read the new bundle
+# (https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem), and if it is the expected AWS change, put its
+# `sha256sum` in RDS_CA_BUNDLE_SHA256 below.
+ARG RDS_CA_BUNDLE_SHA256=90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b
 RUN apk add --no-cache ca-certificates \
   && wget -q -O /app/rds-global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
   && test -s /app/rds-global-bundle.pem
+RUN echo "${RDS_CA_BUNDLE_SHA256}  /app/rds-global-bundle.pem" | sha256sum -c - \
+  || { echo "The RDS CA bundle does not match RDS_CA_BUNDLE_SHA256 (see the comment above it in the Dockerfile)" >&2; exit 1; }
 ENV DB_CA_PATH=/app/rds-global-bundle.pem
 
 COPY server/ ./server/

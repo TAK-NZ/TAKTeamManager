@@ -163,7 +163,7 @@ A few areas are visible only to your organisation's Global Manager, not to a reg
 - **Users** (`/users`) — an organisation-wide version of the Members tab, letting a Global Manager act on any user regardless of which team they're in.
 - **Devices** (`/devices`) *(if device management is enabled)* — the device counterpart of Users: every team-owned device across the organisation in one list. A regular team admin can also reach this page, but can only act on devices belonging to a team they administer; a Global Manager can act on all of them.
 - **Global Channels** — organisation-wide channel management across every channel type.
-- **Audit Log** — a complete, unchangeable history of administrative actions taken across the whole system, with CSV export.
+- **Audit Log** — a history of administrative actions taken across the whole system, with CSV export. Team Manager offers no way to edit or delete an entry, and removes entries automatically once they are older than the retention period (365 days unless your deployment sets another). It is not a tamper-proof record: it is kept in Team Manager's own database.
 - **Admin/Settings** — site content text, email template editing, bulk import of team hierarchies, excluded sign-up domains, and export/import of settings (site content, branding, and email templates only — TAK Server configuration is managed by the deployment and is not part of export/import).
 
 If you're a team admin without global rights, you won't see these in your navigation menu at all.

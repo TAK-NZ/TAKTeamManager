@@ -1,5 +1,5 @@
-const fs = require('fs');
 const { Pool } = require('pg');
+const { resolveSslOption } = require('./databaseSsl');
 const logger = require('./logger').createLogger('database');
 
 /**
@@ -28,19 +28,6 @@ const logger = require('./logger').createLogger('database');
  * Outside production, `ssl: false` is unchanged from before -- local/dev
  * Postgres typically has no TLS listener configured at all.
  */
-function resolveSslOption() {
-  if (process.env.NODE_ENV !== 'production') {
-    return false;
-  }
-
-  const caPath = process.env.DB_CA_PATH;
-  if (typeof caPath === 'string' && caPath.trim().length > 0) {
-    return { rejectUnauthorized: true, ca: fs.readFileSync(caPath) };
-  }
-
-  return { rejectUnauthorized: true };
-}
-
 const pool = new Pool({
   host: process.env.DB_HOST,
   port: process.env.DB_PORT,
