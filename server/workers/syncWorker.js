@@ -595,6 +595,31 @@ class SyncWorker {
     });
   }
 
+  /**
+   * Resolves when `firstPass` has settled, or after `credentialFirstLoadWaitMs` (30 s unless a test sets another),
+   * whichever comes first. Never rejects: the first pass of the credential refresh job does not, and a timeout is logged.
+   */
+  async waitForFirstCredentialLoad(firstPass) {
+    const waitMs = this.credentialFirstLoadWaitMs ?? 30000;
+    let timer;
+    const timedOut = new Promise((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), waitMs);
+      if (typeof timer.unref === 'function') timer.unref();
+    });
+    try {
+      const outcome = await Promise.race([Promise.resolve(firstPass).then(() => 'loaded', () => 'failed'), timedOut]);
+      if (outcome === 'timeout') {
+        logger.warn(
+          { waitMs },
+          'The TAK admin credential was not loaded in time; starting the pollers anyway, their first calls may fail until it is'
+        );
+      }
+      return outcome;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async start() {
     if (this.isRunning) return;
     
@@ -644,7 +669,11 @@ class SyncWorker {
     // refresh immediately, so the Admin_Credential is loaded before the
     // poller's and the sync's first tick.
     if (isDeviceMgmtEnabled()) {
-      this.adminCredentialRefreshJob.start();
+      // Wait for the first credential load before the poller and the sync start: both make their first call immediately,
+      // and until the credential (and the CA it carries) is loaded the shared agent cannot verify TAK Server, so that
+      // first call failed with SELF_SIGNED_CERT_IN_CHAIN. Bounded, so a slow or unreachable secret store delays the
+      // pollers by at most this long and never blocks the operation loop below indefinitely.
+      await this.waitForFirstCredentialLoad(this.adminCredentialRefreshJob.start());
       this.subscriptionPoller.start();
       this.deviceSync.start();
       // Callsign-mismatch detection: the fast live-callsign poll. Started

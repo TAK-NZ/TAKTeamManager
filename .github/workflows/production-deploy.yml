@@ -16,8 +16,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# Least privilege: the workflow token is read-only. `id-token: write` (what lets a job assume the AWS role through OIDC) is
+# given only to the jobs that do, below.
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -26,10 +27,16 @@ jobs:
 
   build-image:
     uses: ./.github/workflows/production-build.yml
+    permissions:
+      id-token: write
+      contents: read
     secrets: inherit
 
   deploy-production:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     environment: production
     needs: [test, build-image]
     steps:

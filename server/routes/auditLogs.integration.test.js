@@ -71,6 +71,7 @@ const crypto = require('crypto');
 const pool = require('../config/database');
 const auditLogsRouter = require('./auditLogs');
 const RetentionCleanupJob = require('../services/RetentionCleanupJob');
+const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup');
 
 function buildApp() {
   const app = express();
@@ -149,7 +150,7 @@ describe('GET /api/audit-logs against a real Postgres database (Requirements 31.
   });
 
   afterAll(async () => {
-    await pool.query('DELETE FROM audit_logs WHERE id = ANY($1)', [seededAuditLogIds]);
+    await deleteAuditLogs(pool, 'DELETE FROM audit_logs WHERE id = ANY($1)', [seededAuditLogIds]);
     await pool.query('DELETE FROM channels WHERE id = $1', [channelId]);
     await pool.query('DELETE FROM teams WHERE id = ANY($1)', [[teamId, distractorTeamLikeId]]);
     await pool.query('DELETE FROM users WHERE id = ANY($1)', [[userAId, userBId]]);

@@ -69,13 +69,19 @@ describe('RetentionCleanupJob.deleteExpiredRows', () => {
     expect(syncCall[1]).toEqual([90]);
   });
 
+  it('removes audit_logs rows only through purge_expired_audit_logs, never a bare DELETE (the table is append-only)', async () => {
+    await job.deleteExpiredRows();
+    const sqls = pool.query.mock.calls.map(([sql]) => String(sql));
+    expect(sqls.some((sql) => /DELETE\s+FROM\s+audit_logs/i.test(sql))).toBe(false);
+    expect(sqls.some((sql) => sql.includes('purge_expired_audit_logs'))).toBe(true);
+  });
   it('deletes audit_logs rows older than the configured threshold, defaulting to 365 days', async () => {
     delete process.env.AUDIT_LOGS_RETENTION_DAYS;
 
     await job.deleteExpiredRows();
 
     const auditCall = pool.query.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('DELETE FROM audit_logs')
+      ([sql]) => typeof sql === 'string' && sql.includes('purge_expired_audit_logs')
     );
     expect(auditCall).toBeDefined();
     expect(auditCall[1]).toEqual([365]);
@@ -91,7 +97,7 @@ describe('RetentionCleanupJob.deleteExpiredRows', () => {
       ([sql]) => typeof sql === 'string' && sql.includes('DELETE FROM sync_operations')
     );
     const auditCall = pool.query.mock.calls.find(
-      ([sql]) => typeof sql === 'string' && sql.includes('DELETE FROM audit_logs')
+      ([sql]) => typeof sql === 'string' && sql.includes('purge_expired_audit_logs')
     );
     expect(syncCall[1]).toEqual([30]);
     expect(auditCall[1]).toEqual([180]);
@@ -100,7 +106,7 @@ describe('RetentionCleanupJob.deleteExpiredRows', () => {
   it('returns the number of rows deleted from each table', async () => {
     pool.query
       .mockResolvedValueOnce({ rowCount: 12 })
-      .mockResolvedValueOnce({ rowCount: 34 })
+      .mockResolvedValueOnce({ rows: [{ deleted: 34 }] })
       .mockResolvedValueOnce({ rowCount: 7 })
       .mockResolvedValueOnce({ rowCount: 3 });
 
@@ -277,7 +283,7 @@ describe('RetentionCleanupJob.runCleanup', () => {
   it('logs a completion summary when deleteExpiredRows() succeeds', async () => {
     pool.query
       .mockResolvedValueOnce({ rowCount: 5 })
-      .mockResolvedValueOnce({ rowCount: 2 })
+      .mockResolvedValueOnce({ rows: [{ deleted: 2 }] })
       .mockResolvedValueOnce({ rowCount: 1 })
       .mockResolvedValueOnce({ rowCount: 4 });
 

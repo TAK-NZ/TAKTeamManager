@@ -102,7 +102,8 @@ fileMatchPattern: 'server/**/*.js'
 - `origin_org_id` is write-once via `COALESCE(users.origin_org_id, EXCLUDED.origin_org_id)` in `UserProvisioningService`.
   - A bare `EXCLUDED` reclassifies provenance on re-provisioning.
 - `audit_logs` is append-only.
-  - The only non-INSERT statement is the retention cleanup DELETE in `server/services/RetentionCleanupJob.js`.
+  - Triggers refuse UPDATE, TRUNCATE and any DELETE not made inside `purge_expired_audit_logs(days)`, which `server/services/RetentionCleanupJob.js` calls. The DELETE is allowed only when the transaction-local setting `app.audit_retention` is exactly `on`. Integration tests that empty the table use `deleteAuditLogs` (`database/testHelpers/auditLogCleanup.js`).
+  - The table's owner is the app role, so the triggers do not stop someone with the database credentials.
   - Never add an edit or delete endpoint.
 - Audit-log read and CSV export are Global_Manager-only and share one permission identifier.
   - `audit_log:read` covers `GET /api/audit-logs` and `GET /api/audit-logs/export.csv`.

@@ -28,8 +28,9 @@ on:
         default: false
         type: boolean
 
+# Least privilege: the workflow token is read-only. `id-token: write` (what lets a job assume the AWS role through OIDC) is
+# given only to the jobs that do, below.
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -52,6 +53,9 @@ jobs:
   build-image:
     needs: resolve-arch
     runs-on: ${{ needs.resolve-arch.outputs.runner }}
+    permissions:
+      id-token: write
+      contents: read
     environment: demo
     outputs:
       image-tag: ${{ steps.tags.outputs.image-tag }}
