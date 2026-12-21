@@ -51,6 +51,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { Pool } = require('pg');
+const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup');
 
 const MAINTENANCE_DB = process.env.DB_NAME || 'tak_team_manager';
 const THROWAWAY_DB = `tak_reclaim_provisioning_test_${Date.now()}`;
@@ -133,7 +134,7 @@ describeWithDatabase('UserProvisioningService.createAndAddUser Account_Reclaim a
 
   afterAll(async () => {
     if (createdUserIds.length > 0) {
-      await pool.query('DELETE FROM audit_logs WHERE resource_type = $1 AND resource_id = ANY($2)', ['user', createdUserIds]);
+      await deleteAuditLogs(pool, 'DELETE FROM audit_logs WHERE resource_type = $1 AND resource_id = ANY($2)', ['user', createdUserIds]);
       await pool.query('DELETE FROM team_memberships WHERE user_id = ANY($1)', [createdUserIds]);
       await pool.query('DELETE FROM channel_memberships WHERE user_id = ANY($1)', [createdUserIds]);
       await pool.query('DELETE FROM users WHERE id = ANY($1)', [createdUserIds]);

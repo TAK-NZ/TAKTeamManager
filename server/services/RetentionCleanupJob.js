@@ -169,7 +169,9 @@ class RetentionCleanupJob {
    *
    * `audit_logs`: deletes every row older than
    * `AUDIT_LOGS_RETENTION_DAYS`, with no status-based condition (that
-   * table has no analogous in-flight state to protect).
+   * table has no analogous in-flight state to protect). Through the
+   * `purge_expired_audit_logs` function, the only way the append-only
+   * triggers on that table allow a DELETE.
    *
    * `token_revocations`: deletes every row whose `expires_at` has
    * already passed. Unlike the other two tables, this has no
@@ -202,9 +204,11 @@ class RetentionCleanupJob {
       [syncOperationsRetentionDays]
     );
 
+    // `audit_logs` is append-only in the database (migration 1791300000000): a trigger refuses every UPDATE, DELETE and
+    // TRUNCATE except a DELETE made through this function, which sets its own transaction-local permission and removes rows
+    // older than the retention period. A bare DELETE here would be refused.
     const auditLogsResult = await this.pool.query(
-      `DELETE FROM audit_logs
-       WHERE created_at < NOW() - INTERVAL '1 day' * $1::integer`,
+      'SELECT purge_expired_audit_logs($1::integer) AS deleted',
       [auditLogsRetentionDays]
     );
 
@@ -232,7 +236,7 @@ class RetentionCleanupJob {
 
     return {
       syncOperationsDeleted: syncOperationsResult.rowCount,
-      auditLogsDeleted: auditLogsResult.rowCount,
+      auditLogsDeleted: Number(auditLogsResult.rows?.[0]?.deleted ?? 0),
       tokenRevocationsDeleted: tokenRevocationsResult.rowCount,
       orgInterestDismissedDeleted: orgInterestResult.rowCount
     };

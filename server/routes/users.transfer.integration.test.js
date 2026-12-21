@@ -173,6 +173,7 @@ const { MAX_TEAM_DEPTH } = require('../config/constants');
 // are equal case-insensitively, which is exactly Property 18's raw
 // material, and mints no ids that could clash with this file's real ones.
 const { callsignSuffixCasePairArb } = require('../services/__fixtures__/transferArbitraries');
+const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup');
 
 // ---------------------------------------------------------------------------
 // App harness
@@ -530,8 +531,7 @@ async function cleanupWorld(tracker) {
   const { userIds, teamIds } = tracker;
 
   if (userIds.length > 0) {
-    await pool.query(
-      `DELETE FROM audit_logs
+    await deleteAuditLogs(pool, `DELETE FROM audit_logs
         WHERE user_id = ANY($1)
            OR (resource_type = 'user' AND resource_id = ANY($1))`,
       [userIds]

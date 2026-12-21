@@ -126,6 +126,7 @@ const { test } = require('@fast-check/jest');
 
 const pool = require('../config/database');
 const requestsRouter = require('./requests');
+const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup');
 
 function buildApp() {
   const app = express();
@@ -243,16 +244,14 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
    */
   afterAll(async () => {
     if (createdUserIds.length > 0) {
-      await pool.query(
-        `DELETE FROM audit_logs
+      await deleteAuditLogs(pool, `DELETE FROM audit_logs
           WHERE user_id = ANY($1)
              OR (resource_type = 'user' AND resource_id = ANY($1))`,
         [createdUserIds]
       );
     }
     if (createdRequestIds.length > 0) {
-      await pool.query(
-        `DELETE FROM audit_logs
+      await deleteAuditLogs(pool, `DELETE FROM audit_logs
           WHERE resource_type = 'access_request' AND resource_id = ANY($1)`,
         [createdRequestIds]
       );
@@ -738,7 +737,7 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
       // gap is a separate, pre-existing matter.
       const p22UserIds = [...p22DenierIds, p22InitiatorId].filter((id) => id != null);
       if (p22UserIds.length > 0) {
-        await pool.query('DELETE FROM audit_logs WHERE user_id = ANY($1)', [p22UserIds]);
+        await deleteAuditLogs(pool, 'DELETE FROM audit_logs WHERE user_id = ANY($1)', [p22UserIds]);
         await pool.query('DELETE FROM team_memberships WHERE user_id = ANY($1)', [p22UserIds]);
         await pool.query('DELETE FROM users WHERE id = ANY($1)', [p22UserIds]);
       }
@@ -876,8 +875,7 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
         } finally {
           mockUser = { id: adminActor.id, userId: adminActor.id, is_global_manager: true };
           if (accessRequestId !== null) {
-            await pool.query(
-              `DELETE FROM audit_logs
+            await deleteAuditLogs(pool, `DELETE FROM audit_logs
                 WHERE resource_type = 'access_request' AND resource_id = $1`,
               [accessRequestId]
             );
@@ -958,7 +956,7 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
       // this block's users wrote must go before the user itself. Scoped
       // to the ids created here.
       if (p23InitiatorId != null) {
-        await pool.query('DELETE FROM audit_logs WHERE user_id = $1', [p23InitiatorId]);
+        await deleteAuditLogs(pool, 'DELETE FROM audit_logs WHERE user_id = $1', [p23InitiatorId]);
         await pool.query('DELETE FROM team_memberships WHERE user_id = $1', [p23InitiatorId]);
         await pool.query('DELETE FROM users WHERE id = $1', [p23InitiatorId]);
       }
@@ -1140,8 +1138,7 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
           // Per-run cleanup in FK order, so 100 runs leave no residue for
           // the next generated scenario to interact with.
           if (accessRequestId !== null) {
-            await pool.query(
-              `DELETE FROM audit_logs
+            await deleteAuditLogs(pool, `DELETE FROM audit_logs
                 WHERE resource_type = 'access_request' AND resource_id = $1`,
               [accessRequestId]
             );
@@ -1304,7 +1301,7 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
       if (p24InitiatorId != null) {
         // `audit_logs.user_id` has no ON DELETE action, so any audit row
         // this block's users wrote must go before the user itself.
-        await pool.query('DELETE FROM audit_logs WHERE user_id = $1', [p24InitiatorId]);
+        await deleteAuditLogs(pool, 'DELETE FROM audit_logs WHERE user_id = $1', [p24InitiatorId]);
         await pool.query('DELETE FROM team_memberships WHERE user_id = $1', [p24InitiatorId]);
         await pool.query('DELETE FROM users WHERE id = $1', [p24InitiatorId]);
       }
@@ -1516,13 +1513,11 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
           // holds a non-cascading FK into `users`, and an approved
           // transfer writes TWO rows: the route's own `access_request`
           // row and `applyPostCommitEffects`'s `user.team_transfer` one.
-          await pool.query(
-            `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1`,
+          await deleteAuditLogs(pool, `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1`,
             [userId]
           );
           if (accessRequestId !== null) {
-            await pool.query(
-              `DELETE FROM audit_logs
+            await deleteAuditLogs(pool, `DELETE FROM audit_logs
                 WHERE resource_type = 'access_request' AND resource_id = $1`,
               [accessRequestId]
             );
@@ -1692,7 +1687,7 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
         // `audit_logs.user_id` has no ON DELETE action, so any audit row
         // this block's users wrote must go before the user itself. Scoped
         // to the ids created here.
-        await pool.query('DELETE FROM audit_logs WHERE user_id = ANY($1)', [p25UserIds]);
+        await deleteAuditLogs(pool, 'DELETE FROM audit_logs WHERE user_id = ANY($1)', [p25UserIds]);
         await pool.query('DELETE FROM team_memberships WHERE user_id = ANY($1)', [p25UserIds]);
         await pool.query('DELETE FROM users WHERE id = ANY($1)', [p25UserIds]);
       }
@@ -1895,15 +1890,13 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
           // `user.team_transfer` one, the latter matched by the same
           // predicate the assertion used.
           mockUser = { id: adminActor.id, userId: adminActor.id, is_global_manager: true };
-          await pool.query(
-            `DELETE FROM audit_logs
+          await deleteAuditLogs(pool, `DELETE FROM audit_logs
               WHERE action = 'user.team_transfer'
                 AND (resource_id = $1 OR user_id = ANY($2))`,
             [userId, p25ApproverIds]
           );
           if (accessRequestId !== null) {
-            await pool.query(
-              `DELETE FROM audit_logs
+            await deleteAuditLogs(pool, `DELETE FROM audit_logs
                 WHERE resource_type = 'access_request' AND resource_id = $1`,
               [accessRequestId]
             );
@@ -2049,7 +2042,7 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
       if (t1010InitiatorId != null) {
         // `audit_logs.user_id` has no ON DELETE action, so any audit row
         // this block's users wrote must go before the user itself.
-        await pool.query('DELETE FROM audit_logs WHERE user_id = $1', [t1010InitiatorId]);
+        await deleteAuditLogs(pool, 'DELETE FROM audit_logs WHERE user_id = $1', [t1010InitiatorId]);
         await pool.query('DELETE FROM team_memberships WHERE user_id = $1', [t1010InitiatorId]);
         await pool.query('DELETE FROM users WHERE id = $1', [t1010InitiatorId]);
       }
@@ -2183,15 +2176,13 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
     const cleanupExample = async ({ userId = null, requestIds = [] } = {}) => {
       mockUser = { id: adminActor.id, userId: adminActor.id, is_global_manager: true };
       if (userId !== null) {
-        await pool.query(
-          `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1`,
+        await deleteAuditLogs(pool, `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1`,
           [userId]
         );
       }
       const ids = requestIds.filter((id) => id != null);
       if (ids.length > 0) {
-        await pool.query(
-          `DELETE FROM audit_logs
+        await deleteAuditLogs(pool, `DELETE FROM audit_logs
             WHERE resource_type = 'access_request' AND resource_id = ANY($1)`,
           [ids]
         );
