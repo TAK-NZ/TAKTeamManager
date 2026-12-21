@@ -43,7 +43,7 @@ The `deploy:*` scripts build the TypeScript, resolve the environment's CDK conte
 
 ## **⚠️ Before the First Deploy: the S3 Config Object**
 
-The application reads operations-editable settings (SMTP, reCAPTCHA, feature flags, colour/role labels, tuning, branding) from a config file loaded into the ECS task via `ecs.EnvironmentFile.fromBucket`. **This object must exist in the shared BaseInfra env-config bucket before the first deploy** - an empty file is valid, every entry is optional except SMTP for real use.
+The application reads operations-editable settings (SMTP, feature flags, colour/role labels, tuning, branding) from a config file loaded into the ECS task via `ecs.EnvironmentFile.fromBucket`. **This object must exist in the shared BaseInfra env-config bucket before the first deploy** - an empty file is valid, every entry is optional except SMTP for real use.
 
 The CDK expects the object named `tak-team-manager-config.env`. Edit it later by replacing the S3 object and restarting the task - no CDK redeploy required. See the [Configuration Guide](PARAMETERS.md) for the full list of what belongs in this file versus what CDK manages directly.
 

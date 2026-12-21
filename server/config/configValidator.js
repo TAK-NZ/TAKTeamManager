@@ -52,15 +52,13 @@ const REQUIRED_VARS = [
 // Security-hardening: the exact, case-sensitive set of `NODE_ENV` values
 // this codebase's own `NODE_ENV === 'production'` / `!== 'production'`
 // checks are written against (the session cookie's `secure` flag in
-// `server/routes/auth.js`, the reCAPTCHA test-only bypass gate in
-// `server/middleware/captcha.js`, the database TLS certificate
-// verification default in `server/config/database.js`, and the
+// `server/routes/auth.js`, the database TLS certificate
+// verification default in `server/config/databaseSsl.js`, and the
 // production secrets-provider gate in this file). Every one of those
 // checks is a single string-equality comparison with no independent
 // safety net -- a typo'd or unset `NODE_ENV` in an actual production
 // deployment would silently degrade several of them at once (a
-// non-Secure session cookie, an inert reCAPTCHA bypass gate that stays
-// inert only by not matching 'production' either way, TLS verification
+// non-Secure session cookie, TLS verification
 // still defaulting on either way today but relying on a matching
 // string). Validating `NODE_ENV` itself against this known set turns
 // that class of misconfiguration into a loud startup failure instead of
@@ -267,7 +265,7 @@ function collectNodeEnvConfigIssues(env) {
       `NODE_ENV is set to "${nodeEnv}", which is not one of the recognized values ` +
         `(${VALID_NODE_ENV_VALUES.join(', ')}). A misspelled or miscased value here would ` +
         'silently fail every NODE_ENV === "production" check elsewhere in this codebase ' +
-        '(e.g. the session cookie\'s Secure flag, the reCAPTCHA test-bypass gate, database ' +
+        '(e.g. the session cookie\'s Secure flag, database ' +
         'TLS certificate verification), even in a deployment intended to be production.'
     ];
   }

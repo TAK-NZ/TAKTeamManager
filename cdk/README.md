@@ -53,7 +53,7 @@ Matching this app's `.env.example` deployment model:
   optional TAK Server + offline-maps values).
 - **Part 2 — S3 `EnvironmentFile`**: `tak-team-manager-config.env` in the shared
   base-infra env-config bucket, loaded into the same task. This holds the
-  ops-editable config (reCAPTCHA, SMTP, feature flags, colour/role labels,
+  ops-editable config (SMTP, feature flags, colour/role labels,
   tuning, branding, etc.). Edit by replacing the S3 object and restarting the
   task — no CDK redeploy. **You must create this object before first deploy**
   (an empty file is valid; every entry is optional except SMTP for real use).

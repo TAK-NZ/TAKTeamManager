@@ -53,27 +53,23 @@ app.set('trust proxy', getTrustProxyHops());
 
   // Security middleware
   //
-  // scriptSrc/connectSrc additionally allow www.google.com/gstatic.com and
-  // frameSrc allows www.google.com/recaptcha.net, so the client-side
-  // reCAPTCHA v3 script (loaded on the team-access request page to call
-  // grecaptcha.execute()) can load and run. reCAPTCHA v3 has no visible
-  // widget/iframe of its own by default, but Google's script internally
-  // opens a hidden iframe for its own risk-analysis calls, so frameSrc
-  // must allow it too or the script fails silently.
+  // Everything the page loads comes from this origin: no third-party script,
+  // frame, image or connection is allowed (the sign-up page used to load
+  // Google's reCAPTCHA and the CSP allowed Gravatar images; both are gone).
   app.use(helmet({
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "https://www.google.com", "https://www.gstatic.com"],
+        scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https://www.gravatar.com"],
-        connectSrc: ["'self'", "https://www.google.com"],
+        imgSrc: ["'self'", "data:"],
+        connectSrc: ["'self'"],
         fontSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
-        frameSrc: ["'self'", "https://www.google.com", "https://recaptcha.net"],
+        frameSrc: ["'self'"],
         frameAncestors: ["'self'"],
       }
     },

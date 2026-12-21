@@ -5,8 +5,8 @@
  * `CLOUDTAK_ENABLED` environment variable. It is true ONLY when the value
  * is exactly the string `'true'`; an unset, empty, or any-other value
  * (including `'TRUE'`, `' true '`, `'1'`, etc.) yields false. This matches
- * the existing boolean-env convention in this codebase (e.g.
- * `RECAPTCHA_DISABLED === 'true'` in server/middleware/captcha.js).
+ * the existing boolean-env convention in this codebase (see
+ * `server/config/deviceMgmt.js`).
  *
  * This flag is read on the SERVER ONLY. It is deliberately NOT surfaced
  * through the Public_Config_Endpoint (`GET /api/config/public`) and must

@@ -131,7 +131,7 @@ Client tests run from `client/` with their own Vitest runner (`cd client && npm 
 Deployment uses two complementary layers, both landing in the same running ECS task:
 
 - **AWS CDK context** - Infrastructure settings (stack name, hostname, database, ECS sizing, feature toggles) stored in [`cdk/cdk.json`](cdk/cdk.json) under the `context` section, version-controlled and overridable at deploy time with `--context`.
-- **Deployment config file** - Operations-editable runtime settings (SMTP, reCAPTCHA, feature flags, colour/role labels, tuning) uploaded to the shared S3 config bucket and loaded via `ecs.EnvironmentFile.fromBucket`. Edit by replacing the S3 object and restarting the task - no CDK redeploy.
+- **Deployment config file** - Operations-editable runtime settings (SMTP, feature flags, colour/role labels, tuning) uploaded to the shared S3 config bucket and loaded via `ecs.EnvironmentFile.fromBucket`. Edit by replacing the S3 object and restarting the task - no CDK redeploy.
 
 See the [Configuration Guide](docs/PARAMETERS.md) for the full reference and [`.env.example`](.env.example) for every variable the application reads.
 

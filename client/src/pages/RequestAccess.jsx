@@ -5,10 +5,7 @@ import DOMPurify from 'dompurify'
 import { signupAPI, configAPI } from '../services/api'
 import { ThemeProvider } from '../contexts/ThemeContext'
 import { DOMPURIFY_OPTIONS } from '../utils/htmlSafeSubset'
-import { getRecaptchaToken } from '../utils/recaptcha'
 
-// Must exactly match RECAPTCHA_EXPECTED_ACTION in server/middleware/captcha.js
-const RECAPTCHA_ACTION = 'team_access_request'
 
 // The valid charset for sign-up codes (30 chars, no ambiguous 0/O/1/I/L)
 const VALID_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -174,17 +171,8 @@ export default function RequestAccess() {
     setIsSubmitting(true)
 
     try {
-      let recaptchaToken
-      if (!config.recaptcha_disabled) {
-        if (!config.recaptcha_site_key) {
-          toast.error('CAPTCHA is not configured. Please contact an administrator.')
-          setIsSubmitting(false)
-          return
-        }
-        recaptchaToken = await getRecaptchaToken(config.recaptcha_site_key, RECAPTCHA_ACTION)
-      }
 
-      await signupAPI.initiate(email, code || undefined, recaptchaToken)
+      await signupAPI.initiate(email, code || undefined)
       setStep(STEPS.SUBMITTED)
     } catch (error) {
       const serverMessage = error.response?.data?.error
@@ -200,15 +188,6 @@ export default function RequestAccess() {
 
     setIsSubmitting(true)
     try {
-      let recaptchaToken
-      if (!config.recaptcha_disabled) {
-        if (!config.recaptcha_site_key) {
-          toast.error('CAPTCHA is not configured. Please contact an administrator.')
-          setIsSubmitting(false)
-          return
-        }
-        recaptchaToken = await getRecaptchaToken(config.recaptcha_site_key, RECAPTCHA_ACTION)
-      }
 
       await signupAPI.submitTeamAccess({
         token: tokenParam,
@@ -216,7 +195,7 @@ export default function RequestAccess() {
         lastName,
         teamId: parseInt(selectedTeamId, 10),
         reason,
-      }, recaptchaToken)
+      })
       setStep(STEPS.SUBMIT_SUCCESS)
     } catch (error) {
       const serverMessage = error.response?.data?.error
