@@ -26,8 +26,9 @@ on:
       - '*.md'
       - '.gitignore'
   workflow_dispatch:
+# Least privilege: the workflow token is read-only. `id-token: write` (what lets a job assume the AWS role through OIDC) is
+# given only to the jobs that do, below.
 permissions:
-  id-token: write
   contents: read
 concurrency:
   group: demo-deploy
@@ -45,11 +46,17 @@ jobs:
   # Build and push the application image for the demo environment.
   build-image:
     uses: ./.github/workflows/demo-build.yml
+    permissions:
+      id-token: write
+      contents: read
     secrets: inherit
   # Validate and deploy the demo environment with the freshly built image. The change set is made from the
   # template that gets deployed (same flags, same image tag), which is why this job runs after build-image.
   deploy-demo:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     environment: demo
     needs: [test, build-image]
     steps:
