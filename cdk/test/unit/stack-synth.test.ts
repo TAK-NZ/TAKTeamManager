@@ -287,26 +287,76 @@ describe('TAK Server TLS identity wiring (device management)', () => {
     };
   }
 
-  it('injects TAK_ADMIN_CERT_PASSPHRASE as an ECS secret from the TakInfra export on BOTH app and worker', () => {
-    const { containers, json } = takContainers({ deviceManagementEnabled: 'true' });
-    expect(containers.length).toBe(2);
-    for (const c of containers) {
-      const secret = (c.Secrets || []).find((x: { Name: string }) => x.Name === 'TAK_ADMIN_CERT_PASSPHRASE');
-      expect(secret).toBeDefined();
-      expect(JSON.stringify(secret.ValueFrom)).toContain('-TakInfra-TakKeystorePassSecretArn');
-      expect((c.Environment || []).map((e: { Name: string }) => e.Name)).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
-    }
+  // Only the Sync_Worker talks to the TAK Server admin API, and only the web task mints enrollment tokens, so each
+  // task carries exactly the standing credential it uses. The worker is the container with the admin cert source.
+  function splitTasks(extraContext: Record<string, unknown>) {
+    const { containers, json } = takContainers(extraContext);
+    const names = (c: Record<string, any>) => ({
+      env: (c.Environment || []).map((e: { Name: string }) => e.Name) as string[],
+      secrets: (c.Secrets || []).map((x: { Name: string }) => x.Name) as string[]
+    });
+    const worker = containers.filter((c) => names(c).env.includes('TAK_ADMIN_CERT_SOURCE'));
+    const web = containers.filter((c) => !names(c).env.includes('TAK_ADMIN_CERT_SOURCE'));
+    return { worker, web, json, names };
+  }
+
+  it('injects TAK_ADMIN_CERT_PASSPHRASE as an ECS secret from the TakInfra export on the worker only', () => {
+    const { worker, web, json, names } = splitTasks({ deviceManagementEnabled: 'true' });
+    // Anti-vacuity: one container of each kind, both dial TAK Server's URL.
+    expect(worker.length).toBe(1);
+    expect(web.length).toBe(1);
+    const secret = (worker[0].Secrets || []).find((x: { Name: string }) => x.Name === 'TAK_ADMIN_CERT_PASSPHRASE');
+    expect(secret).toBeDefined();
+    expect(JSON.stringify(secret.ValueFrom)).toContain('-TakInfra-TakKeystorePassSecretArn');
+    expect(names(worker[0]).env).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
+    expect(names(web[0]).secrets).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
+    expect(names(web[0]).env).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
     expect(json).not.toContain('atakatak');
   });
 
-  it('keeps the default passphrase only with the temporary takLegacyKeystorePass switch', () => {
-    const { containers, json } = takContainers({ deviceManagementEnabled: 'true', takLegacyKeystorePass: 'true' });
-    expect(containers.length).toBe(2);
-    for (const c of containers) {
-      const env = (c.Environment || []).find((e: { Name: string }) => e.Name === 'TAK_ADMIN_CERT_PASSPHRASE');
-      expect(env.Value).toBe('atakatak');
-      expect((c.Secrets || []).map((x: { Name: string }) => x.Name)).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
-    }
+  it('keeps the default passphrase on the worker only, and only with the temporary takLegacyKeystorePass switch', () => {
+    const { worker, web, json, names } = splitTasks({ deviceManagementEnabled: 'true', takLegacyKeystorePass: 'true' });
+    expect(worker.length).toBe(1);
+    expect(web.length).toBe(1);
+    const env = (worker[0].Environment || []).find((e: { Name: string }) => e.Name === 'TAK_ADMIN_CERT_PASSPHRASE');
+    expect(env.Value).toBe('atakatak');
+    expect(names(worker[0]).secrets).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
+    expect(names(web[0]).env).not.toContain('TAK_ADMIN_CERT_PASSPHRASE');
     expect(json).not.toContain('TakKeystorePassSecretArn');
+  });
+
+  it('gives the web task no TAK admin certificate and keeps its TAK Server URL', () => {
+    const { web, names } = splitTasks({ deviceManagementEnabled: 'true' });
+    expect(web.length).toBe(1);
+    for (const name of ['TAK_ADMIN_CERT_SOURCE', 'TAK_ADMIN_CERT_SECRET_ARN', 'TAK_ADMIN_CERT_PASSPHRASE']) {
+      expect(names(web[0]).env).not.toContain(name);
+      expect(names(web[0]).secrets).not.toContain(name);
+    }
+    expect(names(web[0]).env).toContain('TAK_SERVER_URL');
+  });
+
+  it('gives the Authentik admin token (AUTHENTIK_ENROLLMENT_ADMIN_TOKEN) to the web task only', () => {
+    const { worker, web, names } = splitTasks({ deviceManagementEnabled: 'true' });
+    expect(worker.length).toBe(1);
+    expect(web.length).toBe(1);
+    expect(names(web[0]).secrets).toContain('AUTHENTIK_ENROLLMENT_ADMIN_TOKEN');
+    expect(names(worker[0]).secrets).not.toContain('AUTHENTIK_ENROLLMENT_ADMIN_TOKEN');
+    expect(names(worker[0]).env).not.toContain('AUTHENTIK_ENROLLMENT_ADMIN_TOKEN');
+  });
+
+  it('lets only the worker task and execution roles read the TAK admin certificate, and only the web execution role read the Authentik admin token', () => {
+    const { template } = synthTemplate('dev-test', { deviceManagementEnabled: 'true' });
+    const policies = template.findResources('AWS::IAM::Policy');
+    const readers = (needle: string) =>
+      Object.values(policies)
+        .filter((p: any) => JSON.stringify(p.Properties.PolicyDocument).includes(needle))
+        .map((p: any) => JSON.stringify(p.Properties.Roles));
+    const admin = readers('TakAdminCertSecretArn');
+    const authentik = readers('AuthentikAdminTokenArn');
+    // Anti-vacuity: both secrets are read by something.
+    expect(admin.length).toBeGreaterThan(0);
+    expect(authentik.length).toBeGreaterThan(0);
+    for (const roles of admin) expect(roles).toMatch(/SyncWorker/);
+    for (const roles of authentik) expect(roles).not.toMatch(/SyncWorker/);
   });
 });

@@ -43,7 +43,9 @@ app.set('trust proxy', getTrustProxyHops());
 // secrets-manager gate makes an external call), so startup is wrapped in
 // an async IIFE that awaits it before doing anything else.
 (async () => {
-  await validateConfig();
+  // The web process does not hold the TAK Server admin credential (only the
+  // Sync_Worker talks to the admin API), so it is not required here.
+  await validateConfig(process.env, { requireTakAdminCredential: false });
 
   // Request correlation (Requirement 13.2/13.3): assign/propagate a
   // correlation ID for the lifetime of each request, before any other

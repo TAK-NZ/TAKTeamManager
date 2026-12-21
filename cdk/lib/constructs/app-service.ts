@@ -50,11 +50,6 @@ export interface AppServiceProps {
   authentikAdminTokenSecret?: secretsmanager.ISecret;
   takServerUrl?: string;
   takCertEnrollmentUrl?: string;
-  takAdminCertSecret?: secretsmanager.ISecret;
-  /** Passphrase of the admin P12: the per-stack TAK Server keystore passphrase (tak-infra export). */
-  takKeystorePassSecret?: secretsmanager.ISecret;
-  /** Temporary (Demo only): keep the default passphrase of an old TAK Server PKI instead of the secret. */
-  takLegacyKeystorePass?: boolean;
   // --- Optional: CloudTAK login sessions (CloudTAK's session manager token) ---
   /** CloudTAK's SESSION_MANAGER_TOKEN: injected as CLOUDTAK_SESSIONS_TOKEN, with CLOUDTAK_SESSIONS_ENABLED=true. */
   cloudtakSessionsToken?: secretsmanager.ISecret;
@@ -225,19 +220,10 @@ export class AppService extends Construct {
         environment.TAK_SERVER_TLS_SERVERNAME = TAK_SERVER_CONSTANTS.TLS_SERVERNAME;
       }
       if (props.takCertEnrollmentUrl) environment.TAK_SERVER_ENROLLMENT_URL = props.takCertEnrollmentUrl;
-      if (props.takAdminCertSecret) {
-        environment.TAK_ADMIN_CERT_SOURCE = 'secrets-manager';
-        environment.TAK_ADMIN_CERT_SECRET_ARN = props.takAdminCertSecret.secretArn;
-        // The app reads this secret itself via the AWS SDK (not an ECS secret,
-        // since it is a binary P12 the app fetches at runtime).
-        props.takAdminCertSecret.grantRead(taskRole);
-        // The passphrase is an ECS secret (never in the task definition); without it the loader fails closed.
-        if (props.takKeystorePassSecret) {
-          secrets.TAK_ADMIN_CERT_PASSPHRASE = ecs.Secret.fromSecretsManager(props.takKeystorePassSecret);
-        } else if (props.takLegacyKeystorePass) {
-          environment.TAK_ADMIN_CERT_PASSPHRASE = 'atakatak';
-        }
-      }
+      // The web task holds NO TAK Server admin credential (no P12, no passphrase): only the Sync_Worker calls
+      // the Marti admin API. The URL stays, because the settings page shows it.
+      // The one Authentik call that needs a superuser token is minting an app-password token for another user
+      // (device enrollment), made from this task's routes. The Sync_Worker never calls it, so it has no copy.
       if (props.authentikAdminTokenSecret) {
         secrets.AUTHENTIK_ENROLLMENT_ADMIN_TOKEN = ecs.Secret.fromSecretsManager(props.authentikAdminTokenSecret);
       }
