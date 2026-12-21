@@ -62,6 +62,37 @@ function HatchDefs({ families }) {
 function fillFor(family) {
   return family.hatched ? `url(#${hatchId(family.key)})` : family.color
 }
+/**
+ * Recharts' default tooltip content is unthemed (a fixed white box) and colours each entry's text with
+ * the series' own `fill` -- for a hatched family that `fill` is a pattern reference (`url(#...)`), not a
+ * valid CSS colour, so the browser silently falls back to whatever colour it inherits instead. Combined
+ * with Recharts' own opacity-dimming of every entry except the one under the pointer, several entries
+ * could render almost invisibly, worse still against a dark background the tooltip itself never adopted.
+ * This replacement follows the same colour-plus-label convention as the legend and the table below the
+ * chart: a `Swatch` square carries the colour, the text stays a single legible shade in both themes, and
+ * nothing is ever dimmed.
+ */
+export function ClientTooltip({ active, payload, label, families }) {
+  if (!active || !payload || payload.length === 0) return null
+  return (
+    <div className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm shadow-lg dark:border-gray-700 dark:bg-gray-800">
+      <p className="mb-1 font-medium text-gray-900 dark:text-gray-100">{label}</p>
+      <ul>
+        {payload.map((entry) => {
+          const family = families.find((candidate) => candidate.key === entry.dataKey)
+          return (
+            <li key={entry.dataKey} className="flex items-center gap-2 py-0.5 text-gray-700 dark:text-gray-300">
+              {family ? <Swatch family={family} /> : null}
+              <span>
+                {entry.name}: <span className="font-medium tabular-nums">{entry.value}</span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
 export function ClientNowCard({ now }) {
   const { total, rowsTotal, rows } = nowRows(now)
   return (
@@ -200,7 +231,7 @@ export function ClientDailyCard({ days, windowDays }) {
                   ticks={percent ? [0, 0.25, 0.5, 0.75, 1] : undefined}
                   tickFormatter={percent ? (value) => `${Math.round(value * 100)}%` : undefined}
                 />
-                <Tooltip />
+                <Tooltip content={<ClientTooltip families={families} />} />
                 {families.map((family) => (
                   <Bar
                     key={family.key}
