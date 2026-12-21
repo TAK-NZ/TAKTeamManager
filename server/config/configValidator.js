@@ -287,11 +287,18 @@ function collectNodeEnvConfigIssues(env) {
  * (Criterion 26.1) and this function returns no issues without requiring
  * any TAK Server credential variable.
  *
+ * Only the Sync_Worker talks to TAK Server's admin API, so only it needs the
+ * credential. The web process is started with `requireAdminCredential: false`:
+ * it still gets `TAK_SERVER_URL` (the settings page shows it) and that URL is
+ * still checked, but a missing credential is not an error there and the
+ * deployment does not give it one.
+ *
  * @param {NodeJS.ProcessEnv} env
+ * @param {{requireAdminCredential?: boolean}} [options] default `true`
  * @returns {string[]} human-readable issue descriptions; empty when the
  *   TAK Server integration is disabled or fully and validly configured.
  */
-function collectTakServerConfigIssues(env) {
+function collectTakServerConfigIssues(env, { requireAdminCredential = true } = {}) {
   const takServerUrl = env.TAK_SERVER_URL;
   const isConfigured = typeof takServerUrl === 'string' && takServerUrl.trim().length > 0;
 
@@ -305,6 +312,10 @@ function collectTakServerConfigIssues(env) {
     issues.push(
       `TAK_SERVER_URL is not a well-formed URL (must be an absolute http/https URL with a host): "${takServerUrl}"`
     );
+  }
+
+  if (!requireAdminCredential) {
+    return issues;
   }
 
   const missingP12 = findMissingOrEmpty(TAK_SERVER_P12_CREDENTIAL_VARS, env);
@@ -651,7 +662,7 @@ function assertAuthRouteMounted(app) {
  * @param {NodeJS.ProcessEnv} env
  * @returns {string[]}
  */
-function collectConfigIssues(env) {
+function collectConfigIssues(env, options = {}) {
   const issues = [];
 
   // Security-hardening: NODE_ENV, if set, must be an exact match for a
@@ -703,7 +714,9 @@ function collectConfigIssues(env) {
 
   // Criteria 26.1/26.2: TAK Server mutual TLS credential gate, only
   // applicable when TAK_SERVER_URL is configured.
-  issues.push(...collectTakServerConfigIssues(env));
+  issues.push(...collectTakServerConfigIssues(env, {
+    requireAdminCredential: options.requireTakAdminCredential !== false
+  }));
 
   // Optional AUTHENTIK_LOGOUT_URL well-formedness check, only applicable
   // when configured.
@@ -798,10 +811,12 @@ async function validateProductionSecrets(env = process.env) {
  *
  * @param {NodeJS.ProcessEnv} [env] defaults to `process.env`; overridable
  *   for testing.
+ * @param {{requireTakAdminCredential?: boolean}} [options] `false` for the web
+ *   process, which does not hold the TAK Server admin credential.
  * @returns {Promise<void>}
  */
-async function validateConfig(env = process.env) {
-  const issues = collectConfigIssues(env);
+async function validateConfig(env = process.env, options = {}) {
+  const issues = collectConfigIssues(env, options);
 
   // Requirement 15.5: informational only -- logged regardless of whether
   // any other check below fails, and never contributes to `issues` or

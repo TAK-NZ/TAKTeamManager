@@ -83,6 +83,8 @@ Deny-by-default: an unmapped route is denied (403), never permitted — adding a
 
 ### Sync Worker
 
+Standing credentials are split by task. The Sync_Worker holds the TAK Server admin credential (the P12 and its passphrase), because only it calls TAK Server's admin API; the web task holds none, and `server/index.js` starts without it (`requireTakAdminCredential: false`). The web task holds the Authentik superuser token, because its enrollment routes mint an app-password token for another person, which Authentik allows only a superuser to do; the Sync_Worker holds no copy. `server/config/adminCredentialProcessSplit.test.js` and the CDK synth tests guard both halves.
+
 Every Authentik group-membership write is enqueued as a `sync_operations` row rather than called synchronously from a request handler — a synchronous write would bypass retry, backoff, and ordering.
 
 **Batching and concurrency.** `processNextOperation` fetches a configurable batch (`SYNC_WORKER_BATCH_SIZE`, clamped 10-500, default 50) via `SELECT ... FOR UPDATE SKIP LOCKED`, marking the whole batch `processing` in one update. The batch is partitioned into "lanes" keyed by `target_user_id:target_group_id` (falling back to the operation's own id) so operations touching the same entity stay strictly sequential and in original fetch order, while distinct lanes run concurrently through a bounded pool (`SYNC_WORKER_CONCURRENCY`, clamped 1-100, default 10).

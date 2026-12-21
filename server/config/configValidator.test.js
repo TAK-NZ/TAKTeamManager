@@ -421,6 +421,56 @@ describe('validateConfig (Requirement 25.1/25.4 retention threshold gate integra
   });
 });
 
+describe('collectTakServerConfigIssues (web process, requireAdminCredential: false)', () => {
+  const URL = 'https://tak.example.com:8443';
+
+  it('does not require a credential when TAK_SERVER_URL is set', () => {
+    const env = buildValidBaseEnv({ TAK_SERVER_URL: URL });
+    // Anti-vacuity: the same env IS refused when the credential is required.
+    expect(collectTakServerConfigIssues(env).length).toBeGreaterThan(0);
+    expect(collectTakServerConfigIssues(env, { requireAdminCredential: false })).toEqual([]);
+  });
+
+  it('still rejects a malformed TAK_SERVER_URL', () => {
+    const env = buildValidBaseEnv({ TAK_SERVER_URL: 'not a url' });
+    const issues = collectTakServerConfigIssues(env, { requireAdminCredential: false });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(/TAK_SERVER_URL is not a well-formed URL/);
+  });
+
+  it('defaults to requiring the credential', () => {
+    const env = buildValidBaseEnv({ TAK_SERVER_URL: URL });
+    expect(collectTakServerConfigIssues(env, {})).toEqual(collectTakServerConfigIssues(env));
+    expect(collectTakServerConfigIssues(env, { requireAdminCredential: undefined }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('validateConfig (web process option)', () => {
+  let exitSpy;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    exitSpy.mockRestore();
+    jest.restoreAllMocks();
+  });
+
+  it('starts without a TAK admin credential when requireTakAdminCredential is false', async () => {
+    const env = buildValidBaseEnv({ TAK_SERVER_URL: 'https://tak.example.com:8443' });
+    await validateConfig(env, { requireTakAdminCredential: false });
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('still exits without a credential when the option is not given (the Sync_Worker)', async () => {
+    const env = buildValidBaseEnv({ TAK_SERVER_URL: 'https://tak.example.com:8443' });
+    await validateConfig(env);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+});
+
 describe('validateConfig (Requirement 26.1/26.2 TAK Server credential gate integration)', () => {
   let exitSpy;
 

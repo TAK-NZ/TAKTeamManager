@@ -58,7 +58,6 @@ export interface SyncWorkerServiceProps {
 
   // --- Optional: device management (tak-infra) ---
   deviceManagementEnabled: boolean;
-  authentikAdminTokenSecret?: secretsmanager.ISecret;
   takServerUrl?: string;
   takCertEnrollmentUrl?: string;
   takAdminCertSecret?: secretsmanager.ISecret;
@@ -255,9 +254,6 @@ export class SyncWorkerService extends Construct {
           environment.TAK_ADMIN_CERT_PASSPHRASE = 'atakatak';
         }
       }
-      if (props.authentikAdminTokenSecret) {
-        secrets.AUTHENTIK_ENROLLMENT_ADMIN_TOKEN = ecs.Secret.fromSecretsManager(props.authentikAdminTokenSecret);
-      }
     }
 
     // Execution role reads every injected secret + decrypts at start.
@@ -266,9 +262,6 @@ export class SyncWorkerService extends Construct {
     props.credentialEncryptionKey.grantRead(executionRole);
     props.authentikTeamManagerTokenSecret.grantRead(executionRole);
     props.oidcClientSecret.grantRead(executionRole);
-    if (props.deviceManagementEnabled && props.authentikAdminTokenSecret) {
-      props.authentikAdminTokenSecret.grantRead(executionRole);
-    }
     props.kmsKey.grantDecrypt(executionRole);
     if (props.useS3ConfigFile) {
       props.envConfigBucket.grantRead(executionRole);

@@ -119,12 +119,12 @@ Everything imported from another stack, or managed by this stack itself.
 
 | Group | Variables | Source |
 |-------|-----------|--------|
-| Authentik core | `AUTHENTIK_URL`, `AUTHENTIK_API_TOKEN`, `AUTHENTIK_ENROLLMENT_ADMIN_TOKEN` | Imported from auth-infra (least-privilege service account; enrollment uses the admin token) |
+| Authentik core | `AUTHENTIK_URL`, `AUTHENTIK_API_TOKEN`, `AUTHENTIK_ENROLLMENT_ADMIN_TOKEN` | Imported from auth-infra (least-privilege service account; enrollment uses the admin token, which only the web task receives, not the Sync_Worker) |
 | Authentik OIDC | `AUTHENTIK_CLIENT_ID`, `AUTHENTIK_CLIENT_SECRET`, `AUTHENTIK_TOKEN_URL`, `AUTHENTIK_USERINFO_URL`, `AUTHENTIK_LOGOUT_URL` | This app's OIDC application (created at deploy time) |
 | Database | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | This stack's own Aurora + the secret RDS generates |
 | Generated secrets | `JWT_SECRET`, `JWT_EXPIRES_IN`, `CREDENTIAL_ENCRYPTION_KEY` | Synthesized by this stack; no human chooses the value |
 | App hostnames | `APP_URL`, `FRONTEND_URL` | This stack's own ALB/Route 53 |
-| TAK Server *(optional)* | `TAK_SERVER_URL`, `TAK_SERVER_ENROLLMENT_URL`, `TAK_SERVER_TLS_SERVERNAME`, `TAK_CA_PATH`, `TAK_ADMIN_CERT_SOURCE`, `TAK_ADMIN_CERT_SECRET_ARN`, `TAK_ADMIN_CERT_PASSPHRASE` | Imported from tak-infra when device management is on. The passphrase is the per-stack keystore passphrase (an ECS secret from the export `TakKeystorePassSecretArn`); there is no default, and the app does not start without it |
+| TAK Server *(optional)* | `TAK_SERVER_URL`, `TAK_SERVER_ENROLLMENT_URL`, `TAK_SERVER_TLS_SERVERNAME`, `TAK_CA_PATH`, `TAK_ADMIN_CERT_SOURCE`, `TAK_ADMIN_CERT_SECRET_ARN`, `TAK_ADMIN_CERT_PASSPHRASE` | Imported from tak-infra when device management is on. The passphrase is the per-stack keystore passphrase (an ECS secret from the export `TakKeystorePassSecretArn`); there is no default, and the Sync_Worker does not start without it. Only the Sync_Worker receives `TAK_ADMIN_CERT_*`; the web task gets `TAK_SERVER_URL` and `TAK_SERVER_ENROLLMENT_URL` and starts without a credential |
 | CloudTAK *(optional)* | `CLOUDTAK_URL` | CDK context shared with CloudTAK's stack |
 | CloudTAK sessions *(optional)* | `CLOUDTAK_SESSIONS_ENABLED`, `CLOUDTAK_SESSIONS_TOKEN` | The token is CloudTAK's `SESSION_MANAGER_TOKEN`, imported from the CloudTAK stack's secret (`cloudtakSessionsEnabled`) |
 | TAK.NZ app *(optional)* | `TAK_APP_URL` | Defaults to `https://app.tak.nz/` when unset; set empty to hide the Downloads tile |
