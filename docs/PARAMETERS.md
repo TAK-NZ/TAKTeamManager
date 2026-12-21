@@ -96,6 +96,12 @@ Each environment is a block under `context` in [`cdk/cdk.json`](../cdk/cdk.json)
 | `app.deviceManagementEnabled` | Wires the TAK Server (tak-infra) imports; defaults `true` |
 | `app.offlineMapsEnabled` | Wires the base-infra map-downloads bucket; defaults `true` |
 | `app.cloudtakSessionsEnabled` | Imports CloudTAK's session manager token (`TAK-<stack>-CloudTAK-SessionManagerTokenSecretArn`) and injects it as `CLOUDTAK_SESSIONS_TOKEN` with `CLOUDTAK_SESSIONS_ENABLED=true`; on in `cdk.json` for both profiles. Deploy CloudTAK with `cloudtak.sessionManagerEnabled` (its default) first, or this stack fails on the missing export. Also set `CLOUDTAK_URL` in the S3 config file. Set it `false` (or `--context cloudtakSessionsEnabled=false`) for a stack with no CloudTAK |
+| `waf.enabled` | Creates the AWS WAF web ACL and attaches it to the load balancer (`--context wafEnabled=true\|false`). Both profiles: `true`. See [WAF.md](WAF.md) |
+| `waf.rateLimit.auth` / `.signup` / `.api` | Per-source-IP rate limit on the sign-in flow, the public sign-up routes and the whole API: `requestsPer5Minutes` (10 to 2000000000; defaults 100, 100, 2000) and `action` (`count` or `block`). Both profiles: `block` |
+| `waf.knownBadInputs` / `waf.ipReputation` | AWS managed rule groups, `count` or `block`. Both profiles: `block` |
+| `waf.commonRuleSet` / `waf.sqli` | AWS managed core rule set and SQL injection rule set, `count` or `block`. Both profiles: `count` (administrators save HTML, see WAF.md) |
+| `waf.logRetentionDays` | Retention of the CloudWatch log group `aws-waf-logs-tak-<stack>-teammgr`. `30` on dev-test, `90` on prod |
+| *(context only)* `wafMode` | `--context wafMode=count\|block` sets every WAF rule's action for one deploy |
 | `general.removalPolicy` | `DESTROY` (dev) or `RETAIN` (prod) for stateful resources |
 | `general.enableContainerInsights` | ECS Container Insights |
 

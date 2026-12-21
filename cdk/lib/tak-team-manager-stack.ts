@@ -27,6 +27,7 @@ import { SecurityGroups } from './constructs/security-groups';
 import { AppSecrets } from './constructs/secrets';
 import { Database } from './constructs/database';
 import { LoadBalancer } from './constructs/load-balancer';
+import { TeamManagerWaf } from './constructs/waf';
 import { Route53 } from './constructs/route53';
 import { OidcSetup } from './constructs/oidc-setup';
 import { AppService } from './constructs/app-service';
@@ -230,6 +231,18 @@ export class TakTeamManagerStack extends cdk.Stack {
       hostname: envConfig.hostname,
       loadBalancer: loadBalancer.alb
     });
+
+    // AWS WAF on the load balancer (optional, see `waf` in cdk.json and docs/WAF.md)
+    const waf = envConfig.waf?.enabled
+      ? new TeamManagerWaf(this, 'Waf', { envConfig, loadBalancer: loadBalancer.alb })
+      : undefined;
+    if (waf) {
+      new cdk.CfnOutput(this, 'WafWebAclArnOutput', {
+        value: waf.webAcl.attrArn,
+        description: 'AWS WAF web ACL on the TAK Team Manager load balancer',
+        exportName: `${id}-WafWebAclArn`
+      });
+    }
 
     // Authentik OIDC provider + "Team Manager" application (custom resource).
     const oidc = new OidcSetup(this, 'OidcSetup', {

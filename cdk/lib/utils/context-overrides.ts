@@ -1,5 +1,5 @@
 import { App } from 'aws-cdk-lib';
-import { ContextEnvironmentConfig } from '../stack-config';
+import { ContextEnvironmentConfig, WafAction } from '../stack-config';
 import { resolveCpuArchitecture } from './cpu-architecture';
 
 /**
@@ -25,6 +25,38 @@ function contextString(app: App, key: string, fallback: string): string {
   return raw !== undefined && raw !== null && raw !== '' ? String(raw) : fallback;
 }
 
+/**
+ * `--context wafEnabled=true|false` switches the web ACL on or off. `--context wafMode=count|block` sets EVERY rule's action
+ * to that (a way to put the whole ACL in measure-only mode while something is investigated, or to try block on a profile
+ * that counts), leaving each rate limit's number as it is. Unset leaves cdk.json as it is.
+ */
+function applyWafOverrides(
+  app: App,
+  waf: ContextEnvironmentConfig['waf']
+): ContextEnvironmentConfig['waf'] {
+  const enabled = contextBoolean(app, 'wafEnabled', waf?.enabled ?? false);
+  const mode = contextString(app, 'wafMode', '');
+  if (mode !== '' && mode !== 'count' && mode !== 'block') {
+    throw new Error(`wafMode must be 'count' or 'block', got '${mode}'`);
+  }
+  if (!waf && !enabled) return undefined;
+  const base = waf ?? { enabled };
+  if (mode === '') return { ...base, enabled };
+  const action = mode as WafAction;
+  return {
+    ...base,
+    enabled,
+    knownBadInputs: action,
+    ipReputation: action,
+    commonRuleSet: action,
+    sqli: action,
+    rateLimit: {
+      auth: { ...base.rateLimit?.auth, action },
+      signup: { ...base.rateLimit?.signup, action },
+      api: { ...base.rateLimit?.api, action }
+    }
+  };
+}
 /**
  * Applies flat `--context key=value` CLI overrides on top of the cdk.json
  * environment block, so any single value can be overridden without editing
@@ -67,6 +99,7 @@ export function applyContextOverrides(
       offlineMapsEnabled: contextBoolean(app, 'offlineMapsEnabled', baseConfig.app.offlineMapsEnabled),
       cloudtakSessionsEnabled: contextBoolean(app, 'cloudtakSessionsEnabled', baseConfig.app.cloudtakSessionsEnabled ?? false)
     },
+    waf: applyWafOverrides(app, baseConfig.waf),
     general: {
       ...baseConfig.general,
       removalPolicy: contextString(app, 'removalPolicy', baseConfig.general.removalPolicy),
