@@ -10,7 +10,9 @@ jest.mock('@aws-sdk/s3-request-presigner', () => ({
 
 // Mock the SDK commands so we can inspect the inputs the service builds.
 jest.mock('@aws-sdk/client-s3', () => {
-  class S3Client {}
+  // jest.fn() so `new S3Client(options)` records its constructor args to `.mock.calls`,
+  // needed by the TM-05 "region: undefined, not null" test below.
+  const S3Client = jest.fn();
   class ListObjectsV2Command {
     constructor(input) { this.input = input; }
   }
@@ -49,6 +51,7 @@ function buildService(objectsByPrefix, overrides = {}) {
   return new OfflineMapService({
     s3Client: buildMockS3Client(objectsByPrefix),
     bucket: BUCKET,
+    region: 'us-west-2',
     env: { OFFLINE_MAPS_URL_TTL_SECONDS: '300' },
     ...overrides
   });
@@ -81,9 +84,28 @@ describe('catalog shape', () => {
 });
 
 describe('isConfigured', () => {
-  it('is true with a bucket and false without', () => {
+  it('is true with a bucket and a region, false without either', () => {
     expect(buildService({}).isConfigured()).toBe(true);
-    expect(new OfflineMapService({ s3Client: buildMockS3Client({}), bucket: null }).isConfigured()).toBe(false);
+    expect(new OfflineMapService({ s3Client: buildMockS3Client({}), bucket: null, region: 'us-west-2' }).isConfigured()).toBe(false);
+    expect(new OfflineMapService({ s3Client: buildMockS3Client({}), bucket: BUCKET, region: null }).isConfigured()).toBe(false);
+  });
+
+  // TM-05: a region that cannot be resolved from the environment must never be guessed.
+  it('is false when the region cannot be resolved from the environment (no hardcoded fallback)', () => {
+    const service = new OfflineMapService({ s3Client: buildMockS3Client({}), bucket: BUCKET, env: {} });
+    expect(service.region).toBeNull();
+    expect(service.isConfigured()).toBe(false);
+  });
+
+  // The service builds its OWN S3Client when none is injected (the only such path in these
+  // tests); confirms it is passed `undefined`, never `null`, so a real SDK constructor is never
+  // handed an invalid region value when nothing could be resolved.
+  it('passes region: undefined, never null, to a self-constructed S3Client when unconfigured', () => {
+    const { S3Client } = require('@aws-sdk/client-s3');
+    new OfflineMapService({ bucket: BUCKET, env: {} });
+    const call = S3Client.mock.calls[S3Client.mock.calls.length - 1][0];
+    expect(call.region).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(call, 'region')).toBe(true);
   });
 });
 
@@ -156,7 +178,7 @@ describe('listAvailableMaps', () => {
         };
       })
     };
-    const service = new OfflineMapService({ s3Client: paginatedClient, bucket: BUCKET, env: {} });
+    const service = new OfflineMapService({ s3Client: paginatedClient, bucket: BUCKET, region: 'us-west-2', env: {} });
     const maps = await service.listAvailableMaps();
     expect(maps.find((m) => m.id === 'regional-otago').available).toBe(true);
     expect(maps.find((m) => m.id === 'regional-southland').available).toBe(true);

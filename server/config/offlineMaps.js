@@ -51,16 +51,19 @@ function getOfflineMapsBucket(env = process.env) {
  * The region the offline-maps bucket lives in.
  *
  * Prefers `OFFLINE_MAPS_S3_REGION` (in case the bucket is not co-located
- * with the rest of the deployment), then the standard `AWS_REGION`, then a
- * final `us-west-2` fallback matching where the bucket is created today.
+ * with the rest of the deployment), then the standard `AWS_REGION`. No
+ * further fallback: a hardcoded region here could silently presign a URL
+ * against the wrong region if both env vars were ever missing, so an unset
+ * value returns `null` and the feature reports itself misconfigured (503),
+ * the same as `getOfflineMapsBucket` already does for a missing bucket.
  *
  * @param {NodeJS.ProcessEnv} [env=process.env] Environment source; injectable for testing.
- * @returns {string} a non-empty region string.
+ * @returns {string|null} the configured region, or `null` when unset/empty.
  */
 function getOfflineMapsRegion(env = process.env) {
-  return (env.OFFLINE_MAPS_S3_REGION || '').trim()
-    || (env.AWS_REGION || '').trim()
-    || 'us-west-2';
+  const region = (env.OFFLINE_MAPS_S3_REGION || '').trim()
+    || (env.AWS_REGION || '').trim();
+  return region.length > 0 ? region : null;
 }
 
 /**

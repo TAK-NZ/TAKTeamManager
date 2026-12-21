@@ -2,9 +2,6 @@
  * Shared constants for the TAK Team Manager CDK stack.
  */
 
-/** Default AWS region, matching the other TAK-NZ stacks. */
-export const DEFAULT_AWS_REGION = 'ap-southeast-2';
-
 /** Database-related constants. */
 export const DATABASE_CONSTANTS = {
   /** Postgres port. */
