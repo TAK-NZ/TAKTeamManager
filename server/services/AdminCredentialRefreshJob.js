@@ -78,20 +78,31 @@ class AdminCredentialRefreshJob {
    * recurring pass every `this.intervalMs`. A no-op if already running
    * (mirrors `ExpiryScheduler.start()`/`RetentionCleanupJob.start()`'s
    * idempotency against a double start).
+   *
+   * @returns {Promise<void>} the first pass; resolves when the credential has been loaded (or the load failed and was
+   *   logged). Never rejects.
    */
   start() {
-    if (this.timer) return;
+    if (this.timer) return Promise.resolve();
 
     logger.info({ intervalMs: this.intervalMs }, 'Admin credential refresh job started');
 
     // Immediate first pass: loads the credential before the first
     // SubscriptionPoller/DeviceSync tick, and means a freshly-deployed or
     // restarted worker doesn't wait a full 24 hours for its first refresh.
-    this.run();
+    //
+    // The pass is ASYNC (a Secrets Manager read), so "before the first tick" holds only if the caller waits for it:
+    // `start()` returns the first pass's promise (which never rejects, see `run()`), and the Sync_Worker awaits it before
+    // starting the poller and the sync. Without that wait their first immediate poll dialled TAK Server with the agent built
+    // from the environment alone, before the credential and its CA were loaded, and failed with
+    // SELF_SIGNED_CERT_IN_CHAIN on every start where the load lost the race.
+    const firstPass = this.run();
 
     this.timer = setInterval(() => {
       this.run();
     }, this.intervalMs);
+
+    return firstPass;
   }
 
   /**

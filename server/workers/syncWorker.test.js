@@ -4613,6 +4613,37 @@ describe('SyncWorker device-management job wiring', () => {
     expect(deviceJobStartCounts(worker)).toEqual([1, 1, 1]);
   });
 
+  // The order alone was not enough: the load is async, and the poller and the sync make their first call the moment they start.
+  it('start() does not start the poller or the sync until the credential load has finished', async () => {
+    process.env.DEVICE_MGMT_ENABLED = 'true';
+    stubStartLoop(worker);
+    stubDeviceJobs(worker);
+    let release;
+    worker.adminCredentialRefreshJob.start = jest.fn(() => new Promise((resolve) => { release = resolve; }));
+    const started = worker.start();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(worker.adminCredentialRefreshJob.start).toHaveBeenCalledTimes(1);
+    expect(worker.subscriptionPoller.start).not.toHaveBeenCalled();
+    expect(worker.deviceSync.start).not.toHaveBeenCalled();
+    release();
+    await started;
+    expect(worker.subscriptionPoller.start).toHaveBeenCalledTimes(1);
+    expect(worker.deviceSync.start).toHaveBeenCalledTimes(1);
+  });
+  it('start() waits at most credentialFirstLoadWaitMs for a load that never finishes, logs it, and starts the pollers anyway', async () => {
+    process.env.DEVICE_MGMT_ENABLED = 'true';
+    stubStartLoop(worker);
+    stubDeviceJobs(worker);
+    worker.credentialFirstLoadWaitMs = 20;
+    worker.adminCredentialRefreshJob.start = jest.fn(() => new Promise(() => {}));
+    await worker.start();
+    expect(worker.subscriptionPoller.start).toHaveBeenCalledTimes(1);
+    expect(worker.deviceSync.start).toHaveBeenCalledTimes(1);
+    expect(mockLoggerInstance.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ waitMs: 20 }),
+      expect.stringContaining('admin credential was not loaded in time')
+    );
+  });
   it('start() starts the credential refresh job BEFORE the poller and the sync, so the credential is loaded before their first tick', async () => {
     process.env.DEVICE_MGMT_ENABLED = 'true';
     stubStartLoop(worker);

@@ -147,6 +147,44 @@ describe('AdminCredentialRefreshJob start()/stop() lifecycle', () => {
  * credential and the next tick simply retries, so the Sync_Worker process
  * is never crashed or exited.
  */
+describe('AdminCredentialRefreshJob.start() returns the first pass', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+  it('returns a promise that settles only once the credential load has finished (so the caller can wait for it)', async () => {
+    let release;
+    const loader = { refresh: jest.fn(() => new Promise((resolve) => { release = resolve; })) };
+    const job = new AdminCredentialRefreshJob({ loader });
+    let settled = false;
+    const first = job.start().then(() => { settled = true; });
+    await Promise.resolve();
+    expect(loader.refresh).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    release();
+    await first;
+    expect(settled).toBe(true);
+    job.stop();
+  });
+  it('never rejects, even when the load fails: the failure is logged and the caller still goes on', async () => {
+    const loader = { refresh: jest.fn().mockRejectedValue(new Error('secret store down')) };
+    const job = new AdminCredentialRefreshJob({ loader });
+    await expect(job.start()).resolves.toBeUndefined();
+    expect(mockLoggerInstance.error).toHaveBeenCalled();
+    job.stop();
+  });
+  it('a second start() while running resolves at once and does not load again', async () => {
+    const loader = createLoader();
+    const job = new AdminCredentialRefreshJob({ loader });
+    await job.start();
+    await expect(job.start()).resolves.toBeUndefined();
+    expect(loader.refresh).toHaveBeenCalledTimes(1);
+    job.stop();
+  });
+});
 describe('AdminCredentialRefreshJob.run', () => {
   let loader;
   let job;
