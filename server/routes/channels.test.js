@@ -48,7 +48,8 @@ jest.mock('../models/Channel', () => ({
   resolveGroupIdForPermission: jest.fn(),
   getChannelCount: jest.fn(),
   createCustomChannel: jest.fn(),
-  ChannelLimitError: class ChannelLimitError extends Error {}
+  ChannelLimitError: class ChannelLimitError extends Error {},
+  ChannelNameError: class ChannelNameError extends Error {}
 }));
 
 jest.mock('../services/EventPublisher', () => ({
@@ -552,5 +553,29 @@ describe('DELETE /api/channels/:channelId', () => {
     const res = await request(app).delete('/api/channels/10');
 
     expect(res.status).toBe(500);
+  });
+});
+
+describe('POST /api/channels/custom: a name that cannot be used', () => {
+  let app;
+  const body = { teamId: 7, customSuffix: 'Ops', memberPermissions: [] };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    app = buildApp();
+    // Team.findById
+    pool.query.mockResolvedValue({ rows: [{ id: 7, name: 'Station 1' }] });
+    Channel.getChannelCount.mockResolvedValue(0);
+  });
+  it('answers 400 with the reason when the name has a reserved token or a group of that name exists', async () => {
+    Channel.createCustomChannel.mockRejectedValue(new Channel.ChannelNameError('A channel name cannot contain "_READ" or "_WRITE"'));
+    const res = await request(app).post('/api/channels/custom').send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('A channel name cannot contain "_READ" or "_WRITE"');
+  });
+  it('still answers 400 for the channel limit, and 500 for anything else', async () => {
+    Channel.createCustomChannel.mockRejectedValueOnce(new Channel.ChannelLimitError('Maximum of 3 channels allowed per team'));
+    expect((await request(app).post('/api/channels/custom').send(body)).status).toBe(400);
+    Channel.createCustomChannel.mockRejectedValueOnce(new Error('boom'));
+    expect((await request(app).post('/api/channels/custom').send(body)).status).toBe(500);
   });
 });

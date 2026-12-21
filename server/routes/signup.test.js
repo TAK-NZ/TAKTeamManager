@@ -27,10 +27,6 @@ jest.mock('../middleware/rateLimiters', () => ({
   createEmailKeyedLimiter: () => (req, res, next) => next()
 }));
 
-// Mock captcha to be a pass-through
-jest.mock('../middleware/captcha', () => ({
-  verifyCaptcha: (req, res, next) => next()
-}));
 
 const mockInitiateSignup = jest.fn();
 const mockGetAvailableTeams = jest.fn();

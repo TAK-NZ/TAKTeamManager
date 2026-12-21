@@ -1,3 +1,11 @@
+/** What a WAF rule does with a request it matches: `count` only measures it, `block` answers 403 at the load balancer. */
+export type WafAction = 'count' | 'block';
+/** A per-source-IP rate limit on one part of the application. */
+export interface WafRateLimit {
+  /** Requests per source IP in a 5-minute window. 10 to 2000000000. */
+  requestsPer5Minutes?: number;
+  action?: WafAction;
+}
 /**
  * Configuration interface for the TAK Team Manager stack.
  *
@@ -75,6 +83,36 @@ export interface ContextEnvironmentConfig {
     cloudtakSessionsEnabled?: boolean;
   };
 
+  /**
+   * AWS WAF web ACL on the load balancer. Optional: without it, or with `enabled: false`, no web ACL is created. Every
+   * rule can run as `count` first and be switched to `block` after reading the metrics and logs, see docs/WAF.md. A rule
+   * not set here defaults to `count`.
+   */
+  waf?: {
+    enabled: boolean;
+    /** Per-source-IP rate limits, each on its own part of the application. */
+    rateLimit?: {
+      /** The sign-in flow: /api/auth/login, /sso, /silent, /callback. Defaults to 100 per 5 minutes and `count`. */
+      auth?: WafRateLimit;
+      /** The public sign-up routes: /api/requests/ and /api/org-interest. Defaults to 100 per 5 minutes and `count`. */
+      signup?: WafRateLimit;
+      /** The whole API, /api/. Defaults to 2000 per 5 minutes and `count`. */
+      api?: WafRateLimit;
+    };
+    /** AWS managed rule group: known bad inputs (Log4j, exploitable paths, bad host headers). Defaults to `count`. */
+    knownBadInputs?: WafAction;
+    /** AWS managed IP reputation list. Defaults to `count`. */
+    ipReputation?: WafAction;
+    /**
+     * AWS managed core rule set. Reads the HTML administrators save (email templates, the sign-up footer) as cross-site
+     * scripting and limits body size to 8 KB, so watch it before blocking. Defaults to `count`.
+     */
+    commonRuleSet?: WafAction;
+    /** AWS managed SQL injection rule set. Defaults to `count`. */
+    sqli?: WafAction;
+    /** Retention in days of the CloudWatch log group that holds matched requests. Defaults to 30. */
+    logRetentionDays?: number;
+  };
   general: {
     /** "DESTROY" or "RETAIN". */
     removalPolicy: string;

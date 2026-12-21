@@ -13,7 +13,7 @@ Some screens and buttons described here only exist if your deployment has certai
 
 If you don't have an account yet, go to the Request Access page (`/request-access`).
 
-1. **Enter your email address.** If your team gave you a sign-up code (an 8-character code shaped like `XXXX-XXXX`), enter that too — it pre-selects your team so you don't have to find it in a list. If the code belongs to an organisation that has opted in, you'll instead be shown a list of that organisation's teams to choose from. You may also need to complete a quick, invisible spam check (reCAPTCHA).
+1. **Enter your email address.** If your team gave you a sign-up code (an 8-character code shaped like `XXXX-XXXX`), enter that too — it pre-selects your team so you don't have to find it in a list. If the code belongs to an organisation that has opted in, you'll instead be shown a list of that organisation's teams to choose from.
 2. **Check your email.** You'll receive a verification link. This step just confirms the email address is really yours — you haven't been approved for a team yet.
 3. **Click the link and fill in your details.** You'll land back on the Request Access page with your name fields and a team dropdown (already locked in if you used a team's sign-up code, or limited to your organisation's teams if you used an organisation code that covers its sub-teams). Add a short reason for requesting access, and accept the terms of service if shown.
 4. **Wait for approval.** You'll see a "Request Submitted" confirmation. A team admin now needs to review and approve your request — there's no live status page, so just watch your inbox.
@@ -163,7 +163,7 @@ A few areas are visible only to your organisation's Global Manager, not to a reg
 - **Users** (`/users`) — an organisation-wide version of the Members tab, letting a Global Manager act on any user regardless of which team they're in.
 - **Devices** (`/devices`) *(if device management is enabled)* — the device counterpart of Users: every team-owned device across the organisation in one list. A regular team admin can also reach this page, but can only act on devices belonging to a team they administer; a Global Manager can act on all of them.
 - **Global Channels** — organisation-wide channel management across every channel type.
-- **Audit Log** — a complete, unchangeable history of administrative actions taken across the whole system, with CSV export.
+- **Audit Log** — a history of administrative actions taken across the whole system, with CSV export. Team Manager offers no way to edit or delete an entry, and removes entries automatically once they are older than the retention period (365 days unless your deployment sets another). It is not a tamper-proof record: it is kept in Team Manager's own database.
 - **Admin/Settings** — site content text, email template editing, bulk import of team hierarchies, excluded sign-up domains, and export/import of settings (site content, branding, and email templates only — TAK Server configuration is managed by the deployment and is not part of export/import).
 
 If you're a team admin without global rights, you won't see these in your navigation menu at all.

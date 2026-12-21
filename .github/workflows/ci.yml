@@ -11,6 +11,9 @@ on:
     # 7 days" recurrence requirement.
     - cron: '0 0 * * 0'
 
+# Least privilege: every job here only checks out the code and runs npm, so the workflow token is read-only.
+permissions:
+  contents: read
 jobs:
   # ---------------------------------------------------------------------------
   # security-audit: Requirement 20.2, 20.3, 20.4

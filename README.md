@@ -131,7 +131,7 @@ Client tests run from `client/` with their own Vitest runner (`cd client && npm 
 Deployment uses two complementary layers, both landing in the same running ECS task:
 
 - **AWS CDK context** - Infrastructure settings (stack name, hostname, database, ECS sizing, feature toggles) stored in [`cdk/cdk.json`](cdk/cdk.json) under the `context` section, version-controlled and overridable at deploy time with `--context`.
-- **Deployment config file** - Operations-editable runtime settings (SMTP, reCAPTCHA, feature flags, colour/role labels, tuning) uploaded to the shared S3 config bucket and loaded via `ecs.EnvironmentFile.fromBucket`. Edit by replacing the S3 object and restarting the task - no CDK redeploy.
+- **Deployment config file** - Operations-editable runtime settings (SMTP, feature flags, colour/role labels, tuning) uploaded to the shared S3 config bucket and loaded via `ecs.EnvironmentFile.fromBucket`. Edit by replacing the S3 object and restarting the task - no CDK redeploy.
 
 See the [Configuration Guide](docs/PARAMETERS.md) for the full reference and [`.env.example`](.env.example) for every variable the application reads.
 
@@ -154,6 +154,7 @@ npm run deploy:prod -- --context usePreBuiltImages=true
 - **[⚡ Quick Reference](docs/QUICK_REFERENCE.md)** - Fast deployment commands and environment comparison
 - **[⚙️ Configuration Guide](docs/PARAMETERS.md)** - Complete configuration management reference
 - **[🔧 AWS & GitHub Setup](docs/AWS_GITHUB_SETUP.md)** - CI/CD, GitHub Actions, and multi-account OIDC configuration
+- **[🛡 AWS WAF](docs/WAF.md)** - The web ACL on the load balancer: its rules, their limits, and how to move a rule from `count` to `block`
 - **[🐳 Docker Image Strategy](docs/DOCKER_IMAGE_STRATEGY.md)** - Hybrid image strategy for fast CI/CD and flexible development
 - **[👥 End-User Guide](docs/END-USER-DOCS.md)** - Day-to-day guide for team members and team admins
 - **[📈 Authentik Scaling Lessons](docs/authentik-scaling-lessons.md)** - Operational lessons from scaling against Authentik

@@ -15,7 +15,7 @@
  *
  * `DEFAULT_FETCH_TIMEOUT_MS` (10000ms) matches the timeout already used
  * for the axios-based Authentik/Authentik-OAuth2 calls elsewhere in this
- * codebase (`server/routes/auth.js`, `server/middleware/captcha.js`), so
+ * codebase (`server/routes/auth.js`), so
  * this is a consistency fix, not a new, arbitrary threshold.
  *
  * `AbortSignal.timeout(ms)` (available natively since Node 17.3/18.0,

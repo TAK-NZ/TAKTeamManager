@@ -3,6 +3,8 @@ const logger = require('../config/logger').createLogger('Channel');
 const EventPublisher = require('../services/EventPublisher');
 const { fetchWithTimeout } = require('../utils/fetchWithTimeout');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
+const { containsReservedGroupToken } = require('../utils/groupNameRules');
+const GroupNameCollisionService = require('../services/GroupNameCollisionService');
 
 /**
  * Requirement 16.6 (task 35.6): thrown by `Channel.createCustomChannel`
@@ -21,6 +23,18 @@ class ChannelLimitError extends Error {
   }
 }
 
+/**
+ * A custom channel name that cannot be used: it contains `_READ` or `_WRITE` (TAK Server cuts a group name at the first of
+ * either to find the channel and its access mode), or its Authentik group would have the same name as another channel's
+ * (create-or-reuse by name would put two channels in one group). Thrown BEFORE any Authentik call, so nothing is left
+ * behind. `POST /api/channels/custom` answers it as a 400.
+ */
+class ChannelNameError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ChannelNameError';
+  }
+}
 class Channel {
   static async create(channelData) {
     const { name, display_name, description, team_id, authentik_group_id, authentik_read_group_id, authentik_write_group_id, is_primary, channel_type, custom_suffix } = channelData;
@@ -430,6 +444,20 @@ class Channel {
       }
 
       fullChannelName = `${baseChannelName} - ${customSuffix}`;
+      // Before anything is created in Authentik: a name TAK Server would misread, or one whose group another channel
+      // already has (see groupNameRules.js)
+      if (containsReservedGroupToken(fullChannelName)) {
+        throw new ChannelNameError('A channel name cannot contain "_READ" or "_WRITE": TAK Server reads those as the access mode of a channel');
+      }
+      const clash = await GroupNameCollisionService.findCollision({
+        candidateName: fullChannelName,
+        namePrefix: `Teams${separator}${team.root_prefix || team.name}`
+      });
+      if (clash) {
+        throw new ChannelNameError(
+          `A channel named "${clash.display_name}" already exists in this Organisation, and TAK Server would treat "${fullChannelName}" as the same channel`
+        );
+      }
       description = customDescription || `Custom channel: ${fullChannelName}`;
       channelDbName = fullChannelName.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 
@@ -488,7 +516,10 @@ class Channel {
         writeGroupResponse.json()
       ]);
     } catch (error) {
-      logger.error({ err: error, teamId }, 'Error creating custom channel (Phase 1: team lookup / Authentik groups)');
+      // A name the person can fix is not a server fault: no error log
+      if (!(error instanceof ChannelNameError)) {
+        logger.error({ err: error, teamId }, 'Error creating custom channel (Phase 1: team lookup / Authentik groups)');
+      }
       throw error;
     }
 
@@ -613,5 +644,6 @@ class Channel {
 }
 
 Channel.ChannelLimitError = ChannelLimitError;
+Channel.ChannelNameError = ChannelNameError;
 
 module.exports = Channel;

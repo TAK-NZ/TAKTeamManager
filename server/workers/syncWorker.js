@@ -129,6 +129,7 @@ const { toAsciiIdentifier } = require('../utils/asciiNormalize');
 const { buildRegionGroupName } = require('../utils/regionGroupName');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
 const { teamChannelGroupAttributes } = require('../utils/teamChannelGroupName');
+const { classifyGroupReuse } = require('../utils/groupNameRules');
 // Requirement 25 (task 47.1): the Retention_Cleanup_Job, running on its
 // own scheduled interval (default 24h) inside the Sync_Worker process,
 // started/stopped alongside the poll loop, health server, and expiry
@@ -2572,6 +2573,20 @@ class SyncWorker {
         throw new AuthentikApiError(
           `Failed to create or find team channel Authentik group "${authentik_group_name}": ${createResponse.status} ${createResponse.statusText}`,
           classification
+        );
+      }
+      // Reuse only a group nobody else owns. One that carries another team's (or another channel's) `agencyId`/`channelId`
+      // belongs to them: reusing it would give this team their members, and the attribute PATCH below would take the group
+      // from its owner. Permanent (a 4xx class): retrying cannot make two names different, someone has to rename a team.
+      const verdict = classifyGroupReuse(group.attributes, { agencyId: channel.team_id, channelId: channel.id });
+      if (!verdict.reuse) {
+        logger.error(
+          { channelId: channel_id, teamId: channel.team_id, authentikGroupName: authentik_group_name, groupId: group.pk, reason: verdict.reason },
+          'Refusing to reuse an Authentik group that belongs to another team or channel'
+        );
+        throw new AuthentikApiError(
+          `Authentik group "${authentik_group_name}" already belongs to another team or channel (${verdict.reason}); not reusing it`,
+          classifyFailure(409)
         );
       }
       logger.info(

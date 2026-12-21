@@ -17,10 +17,9 @@ vi.mock('../services/api', () => ({
     submitOrgInterest: vi.fn()
   },
   configAPI: {
-    getPublic: () => Promise.resolve({ data: { recaptcha_disabled: true } })
+    getPublic: () => Promise.resolve({ data: {} })
   }
 }))
-vi.mock('../utils/recaptcha', () => ({ getRecaptchaToken: vi.fn() }))
 
 import RequestAccess, { teamOptionLabel } from './RequestAccess.jsx'
 

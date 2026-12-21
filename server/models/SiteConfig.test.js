@@ -114,58 +114,18 @@ describe('SiteConfig.getPublicConfig', () => {
     process.env = { ...ORIGINAL_ENV };
   });
 
-  test('exposes recaptcha_site_key from RECAPTCHA_SITE_KEY when set', async () => {
-    process.env.RECAPTCHA_SITE_KEY = '6Ltest-site-key';
-
-    const config = await SiteConfig.getPublicConfig();
-
-    expect(config.recaptcha_site_key).toBe('6Ltest-site-key');
-  });
-
-  test('exposes recaptcha_site_key as null when RECAPTCHA_SITE_KEY is unset', async () => {
-    delete process.env.RECAPTCHA_SITE_KEY;
-
-    const config = await SiteConfig.getPublicConfig();
-
-    expect(config.recaptcha_site_key).toBeNull();
-  });
-
-  test('never exposes RECAPTCHA_SECRET under any key', async () => {
+  // The sign-up page no longer loads Google's reCAPTCHA, so the public config carries nothing for it, whatever the
+  // environment still has set from before.
+  test('exposes no reCAPTCHA key or flag, and never the old secret, even when the old variables are still set', async () => {
     process.env.RECAPTCHA_SITE_KEY = '6Ltest-site-key';
     process.env.RECAPTCHA_SECRET = '6Ltest-secret-key-should-never-appear';
-
-    const config = await SiteConfig.getPublicConfig();
-
-    expect(JSON.stringify(config)).not.toContain('6Ltest-secret-key-should-never-appear');
-  });
-
-  test('exposes recaptcha_disabled: true when RECAPTCHA_DISABLED=true and NODE_ENV is not production', async () => {
-    process.env.NODE_ENV = 'test';
     process.env.RECAPTCHA_DISABLED = 'true';
-
     const config = await SiteConfig.getPublicConfig();
-
-    expect(config.recaptcha_disabled).toBe(true);
+    expect(Object.keys(config).filter((key) => /recaptcha|captcha/i.test(key))).toEqual([]);
+    const serialized = JSON.stringify(config);
+    expect(serialized).not.toContain('6Ltest-site-key');
+    expect(serialized).not.toContain('6Ltest-secret-key-should-never-appear');
   });
-
-  test('exposes recaptcha_disabled: false when RECAPTCHA_DISABLED is unset', async () => {
-    process.env.NODE_ENV = 'test';
-    delete process.env.RECAPTCHA_DISABLED;
-
-    const config = await SiteConfig.getPublicConfig();
-
-    expect(config.recaptcha_disabled).toBe(false);
-  });
-
-  test('exposes recaptcha_disabled: false when NODE_ENV=production, even if RECAPTCHA_DISABLED=true', async () => {
-    process.env.NODE_ENV = 'production';
-    process.env.RECAPTCHA_DISABLED = 'true';
-
-    const config = await SiteConfig.getPublicConfig();
-
-    expect(config.recaptcha_disabled).toBe(false);
-  });
-
   // Requirements 2.4, 2.5, 5.7 (task 8.4): the Client's Add-Sub-team/
   // Parent-dropdown disable logic and the Callsign_Level_Selection
   // toggle count both read `maxTeamDepth` from this response rather than

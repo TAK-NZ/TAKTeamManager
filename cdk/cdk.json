@@ -46,6 +46,19 @@
         "removalPolicy": "DESTROY",
         "enableDetailedLogging": true,
         "enableContainerInsights": false
+      },
+      "waf": {
+        "enabled": true,
+        "rateLimit": {
+          "auth": { "requestsPer5Minutes": 100, "action": "block" },
+          "signup": { "requestsPer5Minutes": 100, "action": "block" },
+          "api": { "requestsPer5Minutes": 2000, "action": "block" }
+        },
+        "knownBadInputs": "block",
+        "ipReputation": "block",
+        "commonRuleSet": "count",
+        "sqli": "count",
+        "logRetentionDays": 30
       }
     },
     "prod": {
@@ -79,6 +92,19 @@
         "removalPolicy": "RETAIN",
         "enableDetailedLogging": false,
         "enableContainerInsights": true
+      },
+      "waf": {
+        "enabled": true,
+        "rateLimit": {
+          "auth": { "requestsPer5Minutes": 100, "action": "block" },
+          "signup": { "requestsPer5Minutes": 100, "action": "block" },
+          "api": { "requestsPer5Minutes": 2000, "action": "block" }
+        },
+        "knownBadInputs": "block",
+        "ipReputation": "block",
+        "commonRuleSet": "count",
+        "sqli": "count",
+        "logRetentionDays": 90
       }
     },
     "tak-defaults": {
