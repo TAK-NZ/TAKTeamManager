@@ -323,6 +323,16 @@ describe('AuthentikService.createActivationLink', () => {
     expect(mockClient.patch).not.toHaveBeenCalled();
     expect(mockClient.post).not.toHaveBeenCalled();
   });
+  // B-TTM-16: Authentik's own permission check for this role does not exclude a superuser
+  // target, so this is TeamManager's own defence in depth.
+  it('refuses an Authentik superuser target and makes no PATCH or POST', async () => {
+    mockClient.get.mockResolvedValue({ data: { pk: 7, is_superuser: true, attributes: {} } });
+    const { AuthentikSuperuserTargetError } = require('./authentik');
+    await expect(authentikService.createActivationLink(7)).rejects.toThrow(AuthentikSuperuserTargetError);
+    await expect(authentikService.createActivationLink(7)).rejects.toThrow(/superuser/);
+    expect(mockClient.patch).not.toHaveBeenCalled();
+    expect(mockClient.post).not.toHaveBeenCalled();
+  });
 });
 /**
  * Bugfix: `getUsers` must send a stable `ordering=pk` query param on
@@ -513,7 +523,12 @@ describe('AuthentikService.removeUserAuthenticators / endUserSessions', () => {
 describe('AuthentikService.invalidateUserPassword', () => {
   it('sets a long random password that differs on every call', async () => {
     jest.resetModules();
-    const mockClient = { post: jest.fn().mockResolvedValue({ data: {} }), get: jest.fn(), patch: jest.fn(), delete: jest.fn() };
+    const mockClient = {
+      post: jest.fn().mockResolvedValue({ data: {} }),
+      get: jest.fn().mockResolvedValue({ data: { pk: 42, is_superuser: false } }),
+      patch: jest.fn(),
+      delete: jest.fn()
+    };
     require('axios').create = jest.fn(() => mockClient);
     const authentikService = require('./authentik');
     await authentikService.invalidateUserPassword(42);
@@ -526,5 +541,23 @@ describe('AuthentikService.invalidateUserPassword', () => {
     expect(body1.password).toMatch(/[0-9]/);
     expect(body1.password).toMatch(/[^A-Za-z0-9]/);
     expect(body1.password).not.toBe(body2.password);
+  });
+  // B-TTM-16: Authentik's own permission check for this role does not exclude a superuser
+  // target, so this is TeamManager's own defence in depth.
+  it('reads the user first and refuses an Authentik superuser target, making no POST', async () => {
+    jest.resetModules();
+    const mockClient = {
+      post: jest.fn().mockResolvedValue({ data: {} }),
+      get: jest.fn().mockResolvedValue({ data: { pk: 42, is_superuser: true } }),
+      patch: jest.fn(),
+      delete: jest.fn()
+    };
+    require('axios').create = jest.fn(() => mockClient);
+    const authentikService = require('./authentik');
+    const { AuthentikSuperuserTargetError } = authentikService;
+    await expect(authentikService.invalidateUserPassword(42)).rejects.toThrow(AuthentikSuperuserTargetError);
+    await expect(authentikService.invalidateUserPassword(42)).rejects.toThrow(/superuser/);
+    expect(mockClient.get).toHaveBeenCalledWith('/core/users/42/');
+    expect(mockClient.post).not.toHaveBeenCalled();
   });
 });
