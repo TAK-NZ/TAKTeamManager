@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ClientNowCard, ClientDailyCard } from './ClientMixCards'
+import { ClientNowCard, ClientDailyCard, ClientTooltip } from './ClientMixCards'
 // recharts' ResponsiveContainer measures its parent, which is 0 in jsdom. Inert stand-ins: these tests read the TABLES, which
 // are the accessible form of the same numbers, and which patterns/fills the charts were given.
 vi.mock('recharts', () => {
@@ -130,6 +130,67 @@ describe('client mix cards', () => {
       const last = container.querySelector('thead th:last-child')
       expect(first.className).not.toContain('hidden')
       expect(last.className).not.toContain('hidden')
+    })
+  })
+  // Regression: Recharts' own default tooltip content colours each entry's text with the series' `fill`,
+  // which for a hatched family is an invalid CSS colour (a pattern URL), and dims every entry except the
+  // one under the pointer -- against a theme-unaware white box this made several entries unreadable,
+  // worse in dark mode. ClientTooltip replaces it with a themed box and a fixed, legible text colour.
+  describe('ClientTooltip', () => {
+    const FAMILIES = [
+      { key: 'atak', label: 'ATAK', color: '#0072B2', hatched: false },
+      { key: 'uid_android', label: 'Android (client not identified)', color: '#0072B2', hatched: true }
+    ]
+    const PAYLOAD = [
+      { dataKey: 'atak', name: 'ATAK', value: 2 },
+      { dataKey: 'uid_android', name: 'Android (client not identified)', value: 0 }
+    ]
+    it('renders nothing while inactive, so no empty box flashes between points', async () => {
+      await mount(<ClientTooltip active={false} payload={PAYLOAD} label="10-31" families={FAMILIES} />)
+      expect(container.firstChild).toBeNull()
+    })
+    it('renders nothing for an empty payload', async () => {
+      await mount(<ClientTooltip active payload={[]} label="10-31" families={FAMILIES} />)
+      expect(container.firstChild).toBeNull()
+    })
+    it('shows the label, every entry\'s name and value, and a swatch per family -- none of it dimmed or colour-only', async () => {
+      await mount(<ClientTooltip active payload={PAYLOAD} label="10-31" families={FAMILIES} />)
+      expect(container.textContent).toContain('10-31')
+      expect(container.textContent).toContain('ATAK: 2')
+      expect(container.textContent).toContain('Android (client not identified): 0')
+      // one swatch per entry, including the hatched one, and no inline opacity dimming on any entry
+      expect(container.querySelectorAll('li').length).toBe(2)
+      expect(container.querySelectorAll('li span[aria-hidden="true"]').length).toBe(2)
+      for (const li of container.querySelectorAll('li')) {
+        expect(li.style.opacity).toBe('')
+      }
+    })
+    it('carries a theme-aware background and border, not a fixed white box', async () => {
+      await mount(<ClientTooltip active payload={PAYLOAD} label="10-31" families={FAMILIES} />)
+      const box = container.firstChild
+      expect(box.className).toContain('bg-white')
+      expect(box.className).toContain('dark:bg-gray-800')
+      expect(box.className).toContain('dark:border-gray-700')
+    })
+    it('uses one fixed, legible text colour for every entry regardless of its series colour', async () => {
+      await mount(<ClientTooltip active payload={PAYLOAD} label="10-31" families={FAMILIES} />)
+      const items = Array.from(container.querySelectorAll('li'))
+      const classesUsed = new Set(items.map((li) => li.className))
+      // both entries share exactly one class string -- the text colour does not vary per series
+      expect(classesUsed.size).toBe(1)
+      expect([...classesUsed][0]).toContain('dark:text-gray-300')
+    })
+    it('still renders an entry with no matching family, without crashing or losing its text', async () => {
+      await mount(
+        <ClientTooltip
+          active
+          payload={[{ dataKey: 'ghost', name: 'Ghost', value: 1 }]}
+          label="10-31"
+          families={FAMILIES}
+        />
+      )
+      expect(container.textContent).toContain('Ghost: 1')
+      expect(container.querySelector('li span[aria-hidden="true"]')).toBeNull()
     })
   })
 })

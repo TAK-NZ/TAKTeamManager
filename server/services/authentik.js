@@ -13,6 +13,27 @@ const authentikRequest = require('./authentikRequest');
 const ACTIVATION_LINK_HOURS = 24;
 const ACTIVATION_WINDOW_DAYS = 7;
 
+// Defence in depth, independent of Authentik's own permission check. The TeamManager
+// service role (`tak-teammanager-service`) is scoped by Authentik's `reset_user_password`
+// and `change_user` permissions, and neither of those checks the TARGET's superuser
+// status -- Authentik's own object-level check would let this role touch an Authentik
+// administrator (`is_superuser: true`, the "authentik Admins" group) exactly as readily as
+// a managed TAK user. TeamManager never has a legitimate reason to set the password of, or
+// mint a recovery link for, an Authentik administrator: every id this service is ever
+// given comes from TeamManager's own `users`/`tak_devices` rows, none of which is ever an
+// Authentik superuser. This is NOT the same check as `MfaResetService`'s
+// `is_authentik_admin`/`is_global_manager` gate, which compares TeamManager's own cached
+// Global_Manager role (`user_cache.is_admin`) -- that says nothing about Authentik's actual
+// `is_superuser` flag, which TeamManager's cache does not track at all. If this ever
+// throws, the call it guarded did not run.
+class AuthentikSuperuserTargetError extends Error {
+  constructor(userId) {
+    super(`Refusing to act on Authentik user ${userId}: that account is an Authentik superuser`);
+    this.name = 'AuthentikSuperuserTargetError';
+    this.userId = userId;
+  }
+}
+
 class AuthentikService {
   constructor() {
     this.baseURL = process.env.AUTHENTIK_URL;
@@ -177,6 +198,9 @@ class AuthentikService {
     const current = await this._authentikCall('read', () =>
       this.client.get(`/core/users/${userId}/`)
     );
+    if (current.data?.is_superuser) {
+      throw new AuthentikSuperuserTargetError(userId);
+    }
     const windowExpiresAt = new Date(Date.now() + ACTIVATION_WINDOW_DAYS * 24 * 60 * 60 * 1000);
     const attributes = {
       ...(current.data?.attributes || {}),
@@ -199,8 +223,15 @@ class AuthentikService {
   // Replaces the user's password with a random one that nobody knows. Part of an MFA reset: with the authenticators
   // gone, the old password alone would let whoever holds it sign in and enrol their own authenticator. The user sets a
   // new password through the activation link (the same flow as a first sign-in). Needs `reset_user_password` on the
-  // Team Manager role.
+  // Team Manager role. Reads the user first and refuses an Authentik superuser target (AuthentikSuperuserTargetError,
+  // see the class comment above) -- this service never has a legitimate target that is one.
   async invalidateUserPassword(userId) {
+    const current = await this._authentikCall('read', () =>
+      this.client.get(`/core/users/${userId}/`)
+    );
+    if (current.data?.is_superuser) {
+      throw new AuthentikSuperuserTargetError(userId);
+    }
     const crypto = require('crypto');
     // 48 random bytes as base64url, plus one character of each class, so that any password policy is satisfied.
     const password = `${crypto.randomBytes(48).toString('base64url')}aA1!`;
@@ -563,3 +594,4 @@ class AuthentikService {
 }
 
 module.exports = new AuthentikService();
+module.exports.AuthentikSuperuserTargetError = AuthentikSuperuserTargetError;
