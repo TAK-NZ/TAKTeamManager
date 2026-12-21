@@ -3,12 +3,15 @@ const TakServerService = require('./TakServerService');
 const { candidateClientUids, unionCandidateClientUids } = require('../utils/connectionAlias');
 const { withJobLock, JOB_LOCK_KEYS } = require('../utils/jobLock');
 const {
+  CLIENT_FAMILIES,
   COARSE_FAMILIES,
   classifyClientFamily,
   familyFromPlatform,
   isCoarseFamily,
   rememberUnrecognisedPlatform
 } = require('../utils/clientFamily');
+const { isCloudTakSessionsEnabled } = require('../config/cloudtakSessions');
+const CloudTakClientMixService = require('./CloudTakClientMixService');
 const logger = require('../config/logger').createLogger('SubscriptionPoller');
 
 /**
@@ -151,10 +154,17 @@ class SubscriptionPoller {
    * @param {{query: function(string, Array=): Promise<{rowCount: number}>}} [options.pool]
    *   the database pool; defaults to the shared `config/database` pool and is
    *   injectable so `run()` is unit-testable against a mocked pool.
+   * @param {{ env?: NodeJS.ProcessEnv, fetchFn?: typeof fetch }} [options.cloudTakDeps]
+   *   dependencies passed through to every `CloudTakClientMixService` call this
+   *   poller makes (the CloudTAK sub-family breakdown's day-bucket write,
+   *   `recordCloudTakSubFamilies()`) -- mirrors the `takServerService`/`pool`
+   *   injection above, so a test can stub CloudTAK without touching
+   *   `process.env` or the global `fetch`.
    */
-  constructor({ takServerService = new TakServerService(), pool: dbPool = pool } = {}) {
+  constructor({ takServerService = new TakServerService(), pool: dbPool = pool, cloudTakDeps = {} } = {}) {
     this.takServerService = takServerService;
     this.pool = dbPool;
+    this.cloudTakDeps = cloudTakDeps;
 
     // Requirement 3.1 ("a scheduled cadence"): design.md's stated default for
     // this poller is ~5 minutes. As with `RetentionCleanupJob`, neither
@@ -496,6 +506,11 @@ class SubscriptionPoller {
       );
     }
 
+    // Statistics/client mix (CloudTAK sub-family split): best-effort, never touches `counts` or `outcome` -- same
+    // isolation as every other statistic write in this method. Runs once per poll regardless of what the loop above
+    // found, since CloudTAK's own session list (not this poll's reported uids) is what it reads.
+    await this.recordCloudTakSubFamiliesSafely();
+
     // Requirement 14.5: logged at INFO, not DEBUG. `LOG_LEVEL` defaults to
     // `info` (see `config/logger.js`), so a debug-level completion line means a
     // deployment where a poll that legitimately found nothing emits NO log line
@@ -668,6 +683,16 @@ class SubscriptionPoller {
    *
    * Only non-revoked device rows with a person (`user_id`) are written. Idempotent: ~288 polls a day collapse to one row.
    *
+   * CloudTAK sub-family split (`CLOUDTAK_SESSIONS_ENABLED`): when this poll's family is the lumped `cloudtak` AND the
+   * flag is on, the `client_daily_activity` INSERT below is SKIPPED for this device -- `recordCloudTakSubFamilies()`
+   * writes that day's row(s) instead, either split into `cloudtak_ios`/`cloudtak_android`/`cloudtak_desktop_web` (one
+   * row per classified active CloudTAK session) or, on a per-user classification failure, the same lumped `cloudtak`
+   * row this method would otherwise have written. The `tak_devices.client_family` UPDATE and the coarse-row DELETE
+   * above are UNCHANGED either way: "Connected now" still reads `client_family` directly, which stays `cloudtak`
+   * regardless of the flag (the per-session split for "now" is a separate, request-time mechanism in
+   * `server/routes/statistics.js`, not stored on the device row). With the flag off this guard is always false, so
+   * nothing here changes -- which is why every pre-existing test of this method is unaffected.
+   *
    * @param {Array<string>} clientUids  the reported uid's Candidate_Client_Uids
    * @param {string} reportedUid  the uid TAK Server reported (the Client_Uid shape is read from this)
    * @param {string|undefined} takClient  `SubscriptionInfo.takClient` of the live connection, when there was one
@@ -696,20 +721,92 @@ class SubscriptionPoller {
         [clientUids, displayTimezone, COARSE_FAMILIES]
       );
     }
-    await this.pool.query(
-      `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
-       SELECT (now() AT TIME ZONE $2)::date, d.client_uid, $3, d.user_id
-         FROM tak_devices d
-        WHERE d.client_uid = ANY($1::text[])
-          AND d.revoked = false
-          AND d.user_id IS NOT NULL
-          AND ($4::boolean = false OR NOT EXISTS (
-                SELECT 1 FROM client_daily_activity x
-                 WHERE x.day = (now() AT TIME ZONE $2)::date AND x.client_uid = d.client_uid))
-       ON CONFLICT (day, client_uid, family) DO NOTHING`,
-      [clientUids, displayTimezone, family, coarse]
-    );
+    const deferToCloudTakSubFamilies = family === CLIENT_FAMILIES.CLOUDTAK && isCloudTakSessionsEnabled();
+    if (!deferToCloudTakSubFamilies) {
+      await this.pool.query(
+        `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
+         SELECT (now() AT TIME ZONE $2)::date, d.client_uid, $3, d.user_id
+           FROM tak_devices d
+          WHERE d.client_uid = ANY($1::text[])
+            AND d.revoked = false
+            AND d.user_id IS NOT NULL
+            AND ($4::boolean = false OR NOT EXISTS (
+                  SELECT 1 FROM client_daily_activity x
+                   WHERE x.day = (now() AT TIME ZONE $2)::date AND x.client_uid = d.client_uid))
+         ON CONFLICT (day, client_uid, family) DO NOTHING`,
+        [clientUids, displayTimezone, family, coarse]
+      );
+    }
     return family;
+  }
+
+  /**
+   * Statistics/client mix (CloudTAK sub-family split): for every user currently CloudTAK-connected, classifies their
+   * active CloudTAK login sessions and writes one `client_daily_activity` row per classified session instead of the
+   * single lumped `cloudtak` row `recordClientFamily()` deferred above -- the mechanism that turns "one person on
+   * CloudTAK iOS, web and Android at once" into three distinct entries rather than one.
+   *
+   * No-op when `CLOUDTAK_SESSIONS_ENABLED` is off: no query is issued at all, matching
+   * `recordClientFamily()`'s own flag-off behaviour (nothing changes).
+   *
+   * Per-user, not all-or-nothing: each user's classification runs in its OWN try/catch, so one user's failed
+   * CloudTAK call never costs another user's split -- it falls back to a lumped `cloudtak` row for that user alone,
+   * for this poll only, which is exactly what `recordClientFamily()` would have written had it not deferred.
+   *
+   * @returns {Promise<void>}
+   */
+  async recordCloudTakSubFamilies() {
+    if (!isCloudTakSessionsEnabled()) return;
+
+    const displayTimezone = process.env.DISPLAY_TIMEZONE || 'Pacific/Auckland';
+    const { rows } = await this.pool.query(
+      `SELECT u.username, d.user_id, array_agg(d.client_uid) AS client_uids
+         FROM tak_devices d
+         JOIN users u ON u.id = d.user_id
+        WHERE d.client_family = $1
+          AND d.connected = true
+          AND d.revoked = false
+        GROUP BY u.username, d.user_id`,
+      [CLIENT_FAMILIES.CLOUDTAK]
+    );
+
+    for (const row of rows) {
+      try {
+        const result = await CloudTakClientMixService.classifyActiveSessionFamilies(row.username, this.cloudTakDeps);
+        if (result.ok && result.sessions.length > 0) {
+          for (const session of result.sessions) {
+            await this.pool.query(
+              `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
+               VALUES ((now() AT TIME ZONE $2)::date, $1, $3, $4)
+               ON CONFLICT (day, client_uid, family) DO NOTHING`,
+              [session.id, displayTimezone, session.family, row.user_id]
+            );
+          }
+        } else {
+          await this.pool.query(
+            `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
+             SELECT (now() AT TIME ZONE $2)::date, u, $3, $4
+               FROM unnest($1::text[]) AS u
+             ON CONFLICT (day, client_uid, family) DO NOTHING`,
+            [row.client_uids, displayTimezone, CLIENT_FAMILIES.CLOUDTAK, row.user_id]
+          );
+        }
+      } catch (error) {
+        logger.warn({ err: error, username: row.username }, 'Failed to classify CloudTAK sub-families for the statistics; continuing the poll');
+      }
+    }
+  }
+
+  /**
+   * `recordCloudTakSubFamilies`, made harmless: same shape as `recordClientFamilySafely` -- logged and swallowed, so a
+   * failed CloudTAK read never touches the poll's counts, its other writes, or `outcome`.
+   */
+  async recordCloudTakSubFamiliesSafely() {
+    try {
+      await this.recordCloudTakSubFamilies();
+    } catch (error) {
+      logger.warn({ err: error }, 'Failed to record CloudTAK sub-families for the statistics; continuing the poll');
+    }
   }
 
   /**

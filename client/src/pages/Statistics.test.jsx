@@ -151,8 +151,8 @@ describe('Statistics page', () => {
       await mount(GLOBAL_MANAGER)
       expect(headings()).toEqual([
         'Daily active (TAK Server connections)',
-        'Connected now, by client',
-        'Daily active, by client',
+        'Connected now, by device',
+        'Daily active, by device',
         'Total users and team devices over time',
         'Total teams and channels over time'
       ])
@@ -161,7 +161,7 @@ describe('Statistics page', () => {
       statisticsAPI.get.mockResolvedValue({ data: { window: 30, series: SERIES, clients: null } })
       await mount(GLOBAL_MANAGER)
       expect(headings()).toHaveLength(3)
-      expect(container.textContent).not.toContain('Connected now, by client')
+      expect(container.textContent).not.toContain('Connected now, by device')
     })
     it('keeps the cards current with the chosen window: the daily card names the window in its table', async () => {
       statisticsAPI.get.mockResolvedValue({ data: { window: 30, series: SERIES, clients: CLIENTS } })

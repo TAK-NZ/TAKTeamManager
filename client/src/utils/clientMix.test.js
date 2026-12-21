@@ -20,27 +20,41 @@ describe('CLIENT_FAMILIES', () => {
   })
   it('matches the families the server can send', () => {
     expect(CLIENT_FAMILIES.map((f) => f.key).sort()).toEqual(
-      ['atak', 'cloudtak', 'itak', 'other', 'takx', 'tak_aware', 'uid_android', 'uid_ios', 'uid_windows', 'wintak'].sort()
+      [
+        'atak', 'cloudtak', 'cloudtak_android', 'cloudtak_desktop_web', 'cloudtak_ios', 'itak', 'other', 'takx',
+        'tak_aware', 'uid_android', 'uid_ios', 'uid_windows', 'wintak'
+      ].sort()
     )
   })
 })
 describe('nowRows', () => {
-  it('keeps only families with people, in display order, with shares of the rows', () => {
-    const { total, rowsTotal, rows } = nowRows({ total: 3, families: { cloudtak: 1, atak: 2, takx: 0, itak: 1 } })
+  it('keeps only families with instances, in display order, with shares of the total', () => {
+    const { total, rows } = nowRows({ total: 4, families: { cloudtak: 1, atak: 2, takx: 0, itak: 1 } })
     expect(rows.map((r) => [r.key, r.people, r.share])).toEqual([['atak', 2, 50], ['itak', 1, 25], ['cloudtak', 1, 25]])
-    expect(rowsTotal).toBe(4)
-    // a person on two kinds of client is in both rows: the distinct total is lower than the rows add up to
-    expect(total).toBe(3)
+    expect(total).toBe(4)
   })
   it('is empty and safe for nothing, null, or junk', () => {
     for (const input of [undefined, null, {}, { families: null }, { total: 'x', families: { atak: 'many', itak: -2 } }]) {
-      expect(nowRows(input)).toEqual({ total: 0, rowsTotal: 0, rows: [] })
+      expect(nowRows(input)).toEqual({ total: 0, rows: [] })
     }
   })
   it('keeps a family key it does not know, as itself, after the known ones', () => {
     const { rows } = nowRows({ total: 2, families: { brand_new: 1, atak: 1 } })
     expect(rows.map((r) => r.key)).toEqual(['atak', 'brand_new'])
     expect(rows[1].label).toBe('brand_new')
+  })
+  it('renders the lumped cloudtak bucket and all three CloudTAK sub-families as distinct, never-merged, non-hatched rows', () => {
+    const { rows } = nowRows({
+      total: 4,
+      families: { atak: 1, cloudtak: 1, cloudtak_ios: 1, cloudtak_desktop_web: 1 }
+    })
+    expect(rows.map((r) => r.key)).toEqual(['atak', 'cloudtak', 'cloudtak_ios', 'cloudtak_desktop_web'])
+    const labels = rows.map((r) => r.label)
+    expect(new Set(labels).size).toBe(labels.length)
+    expect(rows.find((r) => r.key === 'cloudtak').label).toBe('CloudTAK (not split)')
+    expect(rows.find((r) => r.key === 'cloudtak_ios').label).toBe('CloudTAK (iOS app)')
+    expect(rows.find((r) => r.key === 'cloudtak_desktop_web').label).toBe('CloudTAK (Web / desktop)')
+    expect(rows.every((r) => r.hatched === false)).toBe(true)
   })
 })
 describe('familiesInWindow and dailyRows', () => {

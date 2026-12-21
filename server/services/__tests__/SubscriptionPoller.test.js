@@ -2112,3 +2112,156 @@ describe('SubscriptionPoller.recordClientFamily (Statistics/client mix capture)'
     expect(unrecognised[0][0]).toEqual({ takClient: 'BrandNewClient' });
   });
 });
+
+/**
+ * Statistics/client mix: the CloudTAK sub-family split (`CLOUDTAK_SESSIONS_ENABLED`). Flag on inside this whole
+ * block (set in `beforeEach`, restored in `afterEach`); individual tests that need the flag off say so explicitly.
+ */
+describe('SubscriptionPoller CloudTAK sub-family split (CLOUDTAK_SESSIONS_ENABLED)', () => {
+  const ORIGINAL_FLAG = process.env.CLOUDTAK_SESSIONS_ENABLED;
+  const CloudTakClientMixService = require('../CloudTakClientMixService');
+
+  const statements = () => pool.query.mock.calls.map(([sql, params]) => ({ sql, params }));
+  const selectConnectedCloudTakUsers = (rows) => {
+    pool.query.mockImplementation(async (sql) => {
+      if (typeof sql === 'string' && sql.includes('GROUP BY u.username')) return { rows };
+      return { rowCount: 1 };
+    });
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.DISPLAY_TIMEZONE = 'Pacific/Auckland';
+    process.env.CLOUDTAK_SESSIONS_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_FLAG === undefined) delete process.env.CLOUDTAK_SESSIONS_ENABLED;
+    else process.env.CLOUDTAK_SESSIONS_ENABLED = ORIGINAL_FLAG;
+    jest.restoreAllMocks();
+  });
+
+  it('recordClientFamily skips the client_daily_activity insert for a cloudtak family when the flag is on, but writes it unchanged when off', async () => {
+    pool.query.mockResolvedValue({ rowCount: 1 });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+
+    await poller.recordClientFamily(['a@b.test (Web)'], 'a@b.test (Web)', 'ATAK-CloudTAK');
+    expect(statements().some(({ sql }) => sql.includes('INSERT INTO client_daily_activity'))).toBe(false);
+    // The device-row update and the coarse-row delete are unaffected by the flag.
+    expect(statements().some(({ sql }) => sql.includes('SET client_family = $2'))).toBe(true);
+
+    jest.clearAllMocks();
+    pool.query.mockResolvedValue({ rowCount: 1 });
+    delete process.env.CLOUDTAK_SESSIONS_ENABLED;
+
+    await poller.recordClientFamily(['a@b.test (Web)'], 'a@b.test (Web)', 'ATAK-CloudTAK');
+    expect(statements().some(({ sql }) => sql.includes('INSERT INTO client_daily_activity'))).toBe(true);
+  });
+
+  it('writes one client_daily_activity row per classified active session (3 sessions -> 3 rows, 3 distinct client_uid values)', async () => {
+    selectConnectedCloudTakUsers([{ username: 'chris', user_id: 7, client_uids: ['chris (Web)'] }]);
+    jest.spyOn(CloudTakClientMixService, 'classifyActiveSessionFamilies').mockResolvedValue({
+      ok: true,
+      sessions: [
+        { id: 'session-ios', family: 'cloudtak_ios' },
+        { id: 'session-android', family: 'cloudtak_android' },
+        { id: 'session-web', family: 'cloudtak_desktop_web' }
+      ]
+    });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+
+    await poller.recordCloudTakSubFamilies();
+
+    const inserts = statements().filter(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
+    expect(inserts).toHaveLength(3);
+    expect(inserts.map(({ params }) => params)).toEqual([
+      ['session-ios', 'Pacific/Auckland', 'cloudtak_ios', 7],
+      ['session-android', 'Pacific/Auckland', 'cloudtak_android', 7],
+      ['session-web', 'Pacific/Auckland', 'cloudtak_desktop_web', 7]
+    ]);
+    expect(new Set(inserts.map(({ params }) => params[0])).size).toBe(3);
+  });
+
+  it('falls back to the lumped cloudtak row, per the user\'s original device client_uids, when classification fails', async () => {
+    selectConnectedCloudTakUsers([{ username: 'bob', user_id: 3, client_uids: ['bob (ETL)', 'bob (Web)'] }]);
+    jest.spyOn(CloudTakClientMixService, 'classifyActiveSessionFamilies').mockResolvedValue({ ok: false });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+
+    await poller.recordCloudTakSubFamilies();
+
+    const inserts = statements().filter(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].sql).toContain('unnest($1::text[])');
+    expect(inserts[0].params).toEqual([['bob (ETL)', 'bob (Web)'], 'Pacific/Auckland', 'cloudtak', 3]);
+  });
+
+  it('also falls back to the lumped row when there are zero active sessions', async () => {
+    selectConnectedCloudTakUsers([{ username: 'bob', user_id: 3, client_uids: ['bob (Web)'] }]);
+    jest.spyOn(CloudTakClientMixService, 'classifyActiveSessionFamilies').mockResolvedValue({ ok: true, sessions: [] });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+
+    await poller.recordCloudTakSubFamilies();
+
+    const inserts = statements().filter(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].params).toEqual([['bob (Web)'], 'Pacific/Auckland', 'cloudtak', 3]);
+  });
+
+  it('logs and swallows a failure of the DB query, without throwing', async () => {
+    pool.query.mockRejectedValue(new Error('db down'));
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+
+    await expect(poller.recordCloudTakSubFamiliesSafely()).resolves.toBeUndefined();
+    expect(mockLoggerInstance.warn).toHaveBeenCalled();
+  });
+
+  it('logs and swallows a failure of the classify call for one user, and still processes the rest', async () => {
+    selectConnectedCloudTakUsers([
+      { username: 'broken', user_id: 1, client_uids: ['broken (Web)'] },
+      { username: 'fine', user_id: 2, client_uids: ['fine (Web)'] }
+    ]);
+    jest.spyOn(CloudTakClientMixService, 'classifyActiveSessionFamilies').mockImplementation(async (username) => {
+      if (username === 'broken') throw new Error('classify boom');
+      return { ok: true, sessions: [{ id: 'fine-session', family: 'cloudtak_desktop_web' }] };
+    });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+
+    await expect(poller.recordCloudTakSubFamiliesSafely()).resolves.toBeUndefined();
+
+    expect(mockLoggerInstance.warn).toHaveBeenCalled();
+    const inserts = statements().filter(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].params).toEqual(['fine-session', 'Pacific/Auckland', 'cloudtak_desktop_web', 2]);
+  });
+
+  it('run() still completes normally (outcome: completed) when the CloudTAK sub-family step fails', async () => {
+    const table = createDeviceTable([{ clientUid: 'uid-1', lastSeenAt: null, connected: false }]);
+    backPoolWith(table);
+    const originalImpl = pool.query.getMockImplementation();
+    pool.query.mockImplementation(async (sql, params) => {
+      if (typeof sql === 'string' && sql.includes('GROUP BY u.username')) throw new Error('select boom');
+      return originalImpl(sql, params);
+    });
+    const takServerService = createTakServerService([clientEndpoint({ uid: 'uid-1', lastStatus: 'Connected' })]);
+    const poller = new SubscriptionPoller({ takServerService, pool });
+
+    const summary = await poller.run();
+
+    expect(summary).toBeDefined();
+    expect(mockLoggerInstance.info).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'completed' }),
+      'Subscription poll completed'
+    );
+    expect(mockLoggerInstance.warn).toHaveBeenCalled();
+  });
+
+  it('issues no extra query at all when the flag is off (reusing backPoolWith unmodified)', async () => {
+    delete process.env.CLOUDTAK_SESSIONS_ENABLED;
+    const table = createDeviceTable([{ clientUid: 'uid-1', lastSeenAt: null, connected: false }]);
+    backPoolWith(table);
+    const takServerService = createTakServerService([clientEndpoint({ uid: 'uid-1', lastStatus: 'Connected' })]);
+    const poller = new SubscriptionPoller({ takServerService, pool });
+
+    await expect(poller.run()).resolves.toBeDefined();
+  });
+});

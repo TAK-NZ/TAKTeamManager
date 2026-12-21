@@ -42,18 +42,18 @@ describe('client mix cards', () => {
   const cells = (row) => Array.from(row.querySelectorAll('th, td')).map((c) => c.textContent.replace(/\s+/g, ' ').trim())
   const rowsOf = () => Array.from(container.querySelectorAll('tbody tr')).map(cells)
   describe('ClientNowCard', () => {
-    it('lists the families with people, in order, with people and share, and the distinct total', async () => {
+    it('lists the families with devices, in order, with devices and share, and the total', async () => {
       await mount(<ClientNowCard now={{ total: 5, families: { cloudtak: 3, atak: 2, takx: 0 } }} />)
       expect(rowsOf()).toEqual([
         ['ATAK', '2', '40%'],
-        ['CloudTAK', '3', '60%'],
+        ['CloudTAK (not split)', '3', '60%'],
         ['Total', '5', '100%']
       ])
       expect(container.textContent).toContain('connected')
     })
-    it('says that rows can add up to more than the total only when they do', async () => {
-      await mount(<ClientNowCard now={{ total: 3, families: { atak: 2, cloudtak: 2 } }} />)
-      expect(container.textContent).toContain('counted in each')
+    it('never says a client is "counted in each" -- that footnote no longer applies to device counting', async () => {
+      await mount(<ClientNowCard now={{ total: 3, families: { atak: 2, cloudtak: 1 } }} />)
+      expect(container.textContent).not.toContain('counted in each')
       await act(async () => { root.render(<ClientNowCard now={{ total: 4, families: { atak: 2, cloudtak: 2 } }} />) })
       expect(container.textContent).not.toContain('counted in each')
     })
@@ -73,6 +73,19 @@ describe('client mix cards', () => {
       expect(container.querySelector('[aria-hidden="true"] [data-slices]')).not.toBeNull()
       expect(container.querySelector('table caption').textContent).toMatch(/connected now/i)
     })
+    it('renders the literal "3 entries" scenario: one person on CloudTAK iOS, web and Android at once shows as 3 distinct rows', async () => {
+      await mount(<ClientNowCard now={{ total: 3, families: { atak: 1, cloudtak_ios: 1, cloudtak_desktop_web: 1 } }} />)
+      const rows = rowsOf()
+      expect(rows).toHaveLength(4) // 3 families + the Total row
+      const labels = rows.slice(0, 3).map((row) => row[0])
+      expect(new Set(labels).size).toBe(3)
+      expect(rows.slice(0, 3)).toEqual([
+        ['ATAK', '1', '33%'],
+        ['CloudTAK (iOS app)', '1', '33%'],
+        ['CloudTAK (Web / desktop)', '1', '33%']
+      ])
+      expect(rows[3]).toEqual(['Total', '3', '100%'])
+    })
   })
   describe('ClientDailyCard', () => {
     const DAYS = Array.from({ length: 9 }, (_, i) => ({
@@ -91,7 +104,7 @@ describe('client mix cards', () => {
       await mount(<ClientDailyCard days={DAYS} windowDays={30} />)
       const rows = rowsOf()
       expect(rows[0]).toEqual(['ATAK', '2', '2', '2', '2', '2', '2', '2', '25%'])
-      expect(rows[1]).toEqual(['CloudTAK', '6', '6', '6', '6', '6', '6', '6', '75%'])
+      expect(rows[1]).toEqual(['CloudTAK (not split)', '6', '6', '6', '6', '6', '6', '6', '75%'])
       const headers = Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent)
       expect(headers).toEqual(['Client', '12-12', '12-13', '12-14', '12-15', '12-16', '12-17', '12-18', 'Share of window'])
     })
@@ -115,6 +128,11 @@ describe('client mix cards', () => {
       expect(legend).toEqual(['iOS (client not identified)', 'Other / unknown'])
       expect(container.querySelector('[data-bar="uid_ios"]').getAttribute('data-fill')).toBe('url(#client-mix-hatch-uid_ios)')
       expect(container.querySelector('[data-bar="other"]').getAttribute('data-fill')).toBe('#9CA3AF')
+    })
+    it('never says a client is "counted in each that day" -- that footnote no longer applies to device counting, and still names the hatched entries', async () => {
+      await mount(<ClientDailyCard days={DAYS} windowDays={30} />)
+      expect(container.textContent).not.toContain('counted in each that day')
+      expect(container.textContent).toContain("Hatched entries could only be read from the client's UID, so the client is not identified.")
     })
     it('says so when nothing was recorded in the window, with no switch and no table', async () => {
       await mount(<ClientDailyCard days={[{ day: '2026-12-10', families: {} }]} windowDays={8} />)
