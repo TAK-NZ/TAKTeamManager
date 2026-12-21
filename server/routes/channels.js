@@ -211,7 +211,7 @@ router.post('/custom', authenticateToken, authorize, [
 
     res.status(201).json({ channel });
   } catch (error) {
-    if (error instanceof Channel.ChannelLimitError) {
+    if (error instanceof Channel.ChannelLimitError || error instanceof Channel.ChannelNameError) {
       return res.status(400).json({ error: error.message });
     }
     getLogger().error({ err: error }, 'Failed to create custom channel');

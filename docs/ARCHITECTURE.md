@@ -99,6 +99,10 @@ Every Authentik group-membership write is enqueued as a `sync_operations` row ra
 - Users with a `TakTeamManager: false` Authentik attribute are excluded from sync.
 - Authentik-side drift is corrected to match the database, not the other way around.
 
+### Authentik group names
+
+A team channel's Authentik group is `tak_` plus its channel name folded to ASCII (`server/utils/teamChannelGroupName.js`), and group creation is create-or-reuse by name, so two channels whose names fold to the same text would share one group and its members. `server/utils/groupNameRules.js` holds the rules: `groupNameKey` is what two names are compared by (ASCII-folded, lower case), a name containing `_READ` or `_WRITE` is refused (TAK Server cuts a group name at the first of either to find the channel and its access mode), and `classifyGroupReuse` refuses to reuse a group whose `agencyId` is another team's or whose `channelId` is another channel's. They are applied in three places. `Team.assertNameUniqueInOrganisation` compares team names by that key across the whole Organisation, and `Team.assertGroupNameFreeInOrganisation` (and `Channel.prepareCustomChannelCreation` for a custom channel) look for another channel of the Organisation with the same group name, through `GroupNameCollisionService` (one Organisation's channels, found by the `Teams - <prefix>` start of their names, compared in code because the folding cannot be done in SQL); all before anything is written. `Team.createTeamChannel` and the Sync_Worker's `reconcileTeamChannelGroup` check ownership when they find an existing group by name, and the worker fails the operation permanently when it belongs to someone else. A group with no `agencyId` or `channelId` (made by hand, or before those attributes existed) is still reused and given them.
+
 ## Account Lifecycle Management
 
 Every account is one of three `account_status` values, `is_active` always agreeing with it: `active` (`is_active = true`), `suspended`, or `orphaned` (both `is_active = false`).

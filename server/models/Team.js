@@ -7,7 +7,9 @@ const { fetchWithTimeout } = require('../utils/fetchWithTimeout');
 const { toAsciiIdentifier } = require('../utils/asciiNormalize');
 const { isValidCountryCode, normaliseCountryCode } = require('../utils/isoCountry');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
-const { deriveTeamChannelName, teamChannelGroupAttributes } = require('../utils/teamChannelGroupName');
+const { deriveTeamChannelName, teamChannelGroupAttributes, composeEffectiveRootPrefix } = require('../utils/teamChannelGroupName');
+const { containsReservedGroupToken, groupNameKey, classifyGroupReuse } = require('../utils/groupNameRules');
+const GroupNameCollisionService = require('../services/GroupNameCollisionService');
 const { deriveActivationStatus } = require('../utils/activationStatus');
 
 /**
@@ -305,16 +307,42 @@ class CallsignPrefixConflictError extends Error {
  * path.
  */
 class TeamNameConflictError extends Error {
-  constructor(conflictingName) {
-    super(`A team named "${conflictingName}" already exists in this Organisation`);
+  /**
+   * @param {string} conflictingName  the name that was asked for
+   * @param {string} [existingName]  the existing team or channel name it collides with, when that is not the same text
+   *   (names that differ only by accents or capitals are given the same Authentik group, see groupNameRules.js)
+   */
+  constructor(conflictingName, existingName) {
+    super(
+      existingName && existingName !== conflictingName
+        ? `The name "${conflictingName}" is too close to the existing "${existingName}" in this Organisation: names that differ only by accents or capital letters are the same to TAK Server`
+        : `A team named "${conflictingName}" already exists in this Organisation`
+    );
     this.name = 'TeamNameConflictError';
     this.conflictingName = conflictingName;
+    this.existingName = existingName || conflictingName;
+  }
+}
+/**
+ * A team name that contains `_READ` or `_WRITE`. TAK Server cuts a group name at the first of either to find the channel and
+ * its access mode, so a team with such a name would be read as a different channel with an access mode nobody chose.
+ */
+class TeamNameReservedTokenError extends Error {
+  constructor(name) {
+    super('A team name cannot contain "_READ" or "_WRITE": TAK Server reads those as the access mode of a channel');
+    this.name = 'TeamNameReservedTokenError';
+    this.teamName = name;
   }
 }
 
 class Team {
   static async create(teamData) {
     const { name, description, callsign_prefix, visibility, can_join, parent_team_id, created_by } = teamData;
+    // A name TAK Server would misread (see TeamNameReservedTokenError). Before any INSERT and outside the try/catch below,
+    // so the typed rejection reaches the caller.
+    if (containsReservedGroupToken(name)) {
+      throw new TeamNameReservedTokenError(name);
+    }
     // Control option (NOT a persisted column): when true, the
     // auto-created primary team channel defers its Authentik group
     // creation to the sync worker instead of making a blocking Authentik
@@ -418,6 +446,8 @@ class Team {
         // `TeamNameConflictError` propagates distinctly rather than being
         // swallowed by the fallback-to-basic-creation catch.
         await this.assertNameUniqueInOrganisation(organisation.id, name);
+        // And its Authentik group name must not be one another channel of the Organisation already has
+        await this.assertGroupNameFreeInOrganisation(organisation, name);
       }
     }
 
@@ -867,13 +897,45 @@ class Team {
          SELECT t.id, t.name, t.parent_team_id
          FROM teams t JOIN org_subtree s ON t.parent_team_id = s.id
        )
-       SELECT id FROM org_subtree
-       WHERE name = $2 AND ($3::int IS NULL OR id <> $3)
-       LIMIT 1`,
-      [organisationId, name, excludeTeamId != null ? excludeTeamId : null]
+       SELECT id, name FROM org_subtree
+       WHERE ($2::int IS NULL OR id <> $2)`,
+      [organisationId, excludeTeamId != null ? excludeTeamId : null]
     );
-    if (result.rows.length > 0) {
-      throw new TeamNameConflictError(name);
+    // Compared by the key the Authentik group name is compared by, not the raw text: "Māori" and "Maori", or "Cave" and
+    // "cave", are two names here but ONE group there (see groupNameRules.js), which would put two teams in one group.
+    const wanted = groupNameKey(name);
+    const clash = result.rows.find((row) => row.name === name || groupNameKey(row.name) === wanted);
+    if (clash) {
+      throw new TeamNameConflictError(name, clash.name);
+    }
+  }
+  /**
+   * The Authentik group name of a Sub_Team called `name` in `organisation` must not be one a channel of that Organisation
+   * already has (a primary or a custom channel; a custom channel's name is its team's channel name plus a suffix, so a
+   * Sub_Team named like that suffix would be given the same group). Throws `TeamNameConflictError`.
+   *
+   * @param {{ callsign_prefix?: string|null, country_code?: string|null }} organisation  the Organisation (root team) row
+   * @param {string} name  the Sub_Team's name
+   * @param {number|null} [excludeTeamId]  the team being renamed or moved: its own channels are not counted
+   */
+  static async assertGroupNameFreeInOrganisation(organisation, name, excludeTeamId = null) {
+    const separator = resolveChannelFolderSeparator();
+    const { channelName } = deriveTeamChannelName({
+      rootPrefix: organisation.callsign_prefix,
+      rootCountryCode: organisation.country_code,
+      teamName: name,
+      isSubTeam: true,
+      separator,
+      toAsciiIdentifier
+    });
+    const effectiveRootPrefix = composeEffectiveRootPrefix(organisation.callsign_prefix, organisation.country_code);
+    const clash = await GroupNameCollisionService.findCollision({
+      candidateName: channelName,
+      namePrefix: `Teams${separator}${effectiveRootPrefix}`,
+      excludeTeamId
+    });
+    if (clash) {
+      throw new TeamNameConflictError(channelName, clash.display_name);
     }
   }
 
@@ -1346,6 +1408,10 @@ class Team {
 
   static async update(teamId, updateData) {
     const { name, description, visibility, can_join, parent_team_id } = updateData;
+    // A name TAK Server would misread (see TeamNameReservedTokenError), before anything else and outside the try/catch.
+    if (name !== undefined && containsReservedGroupToken(name)) {
+      throw new TeamNameReservedTokenError(name);
+    }
     // Requirement 3.3 (task 6.1): `color`/`callsign_name_format` are
     // Organisation-only fields -- declared with `let` (not `const`)
     // because, when the team being updated is a Sub_Team, any
@@ -1653,6 +1719,14 @@ class Team {
         const organisation = ancestorChain[0];
         if (organisation) {
           await this.assertNameUniqueInOrganisation(organisation.id, effectiveName, teamId);
+          // The Authentik group name the new name gives must be free too. Only when the name or the parent really changes:
+          // resubmitting the current name (as an edit of the description does) must not fail on a near-duplicate that
+          // was already there.
+          const nameChanged = existingTeam ? effectiveName !== existingTeam.name : true;
+          const parentChanged = existingTeam ? effectiveParentId !== existingTeam.parent_team_id : true;
+          if (nameChanged || parentChanged) {
+            await this.assertGroupNameFreeInOrganisation(organisation, effectiveName, teamId);
+          }
         }
       }
     }
@@ -2508,6 +2582,14 @@ class Team {
               `Failed to create or find existing Authentik group "${authentikGroupName}": ${groupResponse.status} ${errorText}`
             );
           }
+          // Reuse only a group nobody else owns. A group that carries another team's `agencyId` is that team's: reusing it
+          // would hand this team that team's members, and the attribute PATCH below would take the group from it.
+          const verdict = classifyGroupReuse(group.attributes, { agencyId: teamId });
+          if (!verdict.reuse) {
+            throw new Error(
+              `Authentik group "${authentikGroupName}" already belongs to another team (${verdict.reason}); not reusing it`
+            );
+          }
           logger.info(
             { teamId, authentikGroupName, groupId: group.pk },
             'Reused existing Authentik group instead of creating a duplicate'
@@ -2659,6 +2741,7 @@ Team.PseudonymousUsernamePolicyImmutableError = PseudonymousUsernamePolicyImmuta
 Team.OrganisationCallsignPrefixImmutableError = OrganisationCallsignPrefixImmutableError;
 Team.CallsignPrefixConflictError = CallsignPrefixConflictError;
 Team.TeamNameConflictError = TeamNameConflictError;
+Team.TeamNameReservedTokenError = TeamNameReservedTokenError;
 Team.CountryCodeSubTeamError = CountryCodeSubTeamError;
 Team.CountryCodeInvalidError = CountryCodeInvalidError;
 Team.OrganisationCountryCodeImmutableError = OrganisationCountryCodeImmutableError;

@@ -322,7 +322,10 @@ router.post('/', authenticateToken, authorize, [
     // in the same Organisation (across the whole subtree, not just the
     // same immediate parent). A client-correctable 400, mirroring
     // PUT /:teamId's identical handling.
-    if (error instanceof Team.TeamNameConflictError) {
+    if (
+      error instanceof Team.TeamNameConflictError ||
+      error instanceof Team.TeamNameReservedTokenError
+    ) {
       return res.status(400).json({ error: error.message });
     }
     // Foreign_Partner country prefix: Team.create throws these BEFORE any
@@ -564,7 +567,10 @@ router.put('/:teamId', authenticateToken, authorize, [
     // UPDATE when a rename OR a re-parent would make this team's name
     // collide with another team in the same Organisation (across the
     // whole subtree). A client-correctable 400.
-    if (error instanceof Team.TeamNameConflictError) {
+    if (
+      error instanceof Team.TeamNameConflictError ||
+      error instanceof Team.TeamNameReservedTokenError
+    ) {
       return res.status(400).json({ error: error.message });
     }
     // Foreign_Partner country prefix: Team.update throws these BEFORE any

@@ -1692,6 +1692,28 @@ describe('Team.createTeamChannel Authentik group creation/reconciliation', () =>
     );
   });
 
+  it('does NOT reuse an existing group that carries another team\'s agencyId: no group id is stored, and a reconcile is queued', async () => {
+    pool.query.mockImplementation((sql) => {
+      if (sql.includes('WITH RECURSIVE root_team')) return Promise.resolve({ rows: [teamRow] });
+      if (sql.includes('INSERT INTO channels')) return Promise.resolve({ rows: [{ id: 3, authentik_group_id: null }] });
+      return Promise.resolve({ rows: [] });
+    });
+    global.fetch = jest.fn().mockImplementation((url, options) => {
+      if (options?.method === 'POST') {
+        return Promise.resolve({ ok: false, status: 400, text: () => Promise.resolve('{"name":["This field must be unique."]}') });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ results: [{ pk: 'their-group-pk', name: 'tak_Teams - FENZ', attributes: { agencyId: 99, channelId: 7 } }] })
+      });
+    });
+    await Team.createTeamChannel(10);
+    const insertCall = pool.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO channels'));
+    expect(insertCall[1][4]).not.toBe('their-group-pk');
+    // never PATCHed their attributes onto our id
+    expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'PATCH')).toBe(false);
+    expect(mockLoggerInstance.info).not.toHaveBeenCalledWith(expect.anything(), 'Reused existing Authentik group instead of creating a duplicate');
+  });
   it('creates the channel with no group id AND enqueues reconcile_team_channel_group for retry when the create POST fails AND no matching existing group can be found', async () => {
     pool.query.mockImplementation((sql) => {
       if (sql.includes('WITH RECURSIVE root_team')) {
@@ -4111,39 +4133,50 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
 
   describe('assertNameUniqueInOrganisation (the helper directly)', () => {
     it('throws TeamNameConflictError when another team in the org subtree already has the name', async () => {
-      pool.query.mockResolvedValue({ rows: [{ id: 77 }] });
-
+      pool.query.mockResolvedValue({ rows: [{ id: 77, name: 'Auckland' }] });
       await expect(
         Team.assertNameUniqueInOrganisation(1, 'Auckland')
       ).rejects.toThrow(Team.TeamNameConflictError);
-
       const [sql, params] = pool.query.mock.calls[0];
       expect(sql).toContain('WITH RECURSIVE org_subtree');
-      // org id, candidate name, excludeTeamId (null here).
-      expect(params).toEqual([1, 'Auckland', null]);
+      // org id, excludeTeamId (null here). The names are compared in code, not in SQL.
+      expect(params).toEqual([1, null]);
     });
-
     it('does NOT throw when no other team in the org subtree has the name', async () => {
-      pool.query.mockResolvedValue({ rows: [] });
+      pool.query.mockResolvedValue({ rows: [{ id: 3, name: 'Wellington' }] });
       await expect(Team.assertNameUniqueInOrganisation(1, 'Unique Name')).resolves.toBeUndefined();
     });
-
     it('passes excludeTeamId through so a team never conflicts with its own row', async () => {
       pool.query.mockResolvedValue({ rows: [] });
       await Team.assertNameUniqueInOrganisation(1, 'Auckland', 42);
       const [, params] = pool.query.mock.calls[0];
-      expect(params).toEqual([1, 'Auckland', 42]);
+      expect(params).toEqual([1, 42]);
     });
-
-    it('is case-sensitive (matches the baseline UNIQUE constraint) -- the SQL compares name with = , not ILIKE', async () => {
-      pool.query.mockResolvedValue({ rows: [] });
-      await Team.assertNameUniqueInOrganisation(1, 'auckland');
-      const [sql] = pool.query.mock.calls[0];
-      expect(sql).toContain('name = $2');
-      expect(sql).not.toMatch(/ILIKE|LOWER\(/i);
+    // Two names that differ only by case or by accents are ONE Authentik group (server/utils/groupNameRules.js), so they
+    // are one name here. This used to compare with `=`, which let "Maori" and "Māori" both in.
+    it.each([
+      ['auckland', 'Auckland'],
+      ['AUCKLAND', 'Auckland'],
+      ['Maori Wardens', 'Māori Wardens'],
+      ['Māori Wardens', 'Maori  Wardens'],
+      ['Café', 'Cafe']
+    ])('treats %p and the existing %p as the same name, and says which one it clashes with', async (asked, existing) => {
+      pool.query.mockResolvedValue({ rows: [{ id: 9, name: existing }] });
+      const error = await Team.assertNameUniqueInOrganisation(1, asked).catch((e) => e);
+      expect(error).toBeInstanceOf(Team.TeamNameConflictError);
+      expect(error.existingName).toBe(existing);
+      expect(error.message).toContain(existing);
+    });
+    it('keeps the plain message for an exact duplicate', async () => {
+      pool.query.mockResolvedValue({ rows: [{ id: 9, name: 'Auckland' }] });
+      const error = await Team.assertNameUniqueInOrganisation(1, 'Auckland').catch((e) => e);
+      expect(error.message).toBe('A team named "Auckland" already exists in this Organisation');
+    });
+    it('does not treat different names as the same', async () => {
+      pool.query.mockResolvedValue({ rows: [{ id: 9, name: 'Station 1' }, { id: 10, name: 'Station 10' }] });
+      await expect(Team.assertNameUniqueInOrganisation(1, 'Station 100')).resolves.toBeUndefined();
     });
   });
-
   describe('Team.create (Sub_Team) enforces org-wide name uniqueness', () => {
     // Shared mock: depth query (OK), ancestor chain (root org id 1), and
     // the org_subtree name check whose result the test varies.
@@ -4157,7 +4190,7 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
           return Promise.resolve({ rows: [{ id: 1, parent_team_id: null, color: 'Red', callsign_name_format: 'full_name', depth: 0 }] });
         }
         if (typeof sql === 'string' && sql.includes('WITH RECURSIVE org_subtree')) {
-          return Promise.resolve({ rows: nameConflict ? [{ id: 55 }] : [] });
+          return Promise.resolve({ rows: nameConflict ? [{ id: 55, name: 'Auckland' }] : [] });
         }
         if (typeof sql === 'string' && sql.includes('INSERT INTO teams')) {
           return Promise.resolve({ rows: [{ id: 10, name: 'Auckland', parent_team_id: 2 }] });
@@ -4185,8 +4218,8 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
 
       const subtreeCall = pool.query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('WITH RECURSIVE org_subtree'));
       expect(subtreeCall).toBeDefined();
-      // org id 1 (the root), candidate name, no excludeTeamId on create.
-      expect(subtreeCall[1]).toEqual([1, 'Auckland', null]);
+      // org id 1 (the root), no excludeTeamId on create.
+      expect(subtreeCall[1]).toEqual([1, null]);
     });
 
     it('proceeds to INSERT when the name is unique in the org', async () => {
@@ -4214,6 +4247,92 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
     });
   });
 
+  describe('group names TAK Server would misread or merge (reserved tokens, near-duplicates, custom channels)', () => {
+    function mockSubTeamCreate({ channels = [] } = {}) {
+      pool.query.mockImplementation((sql) => {
+        if (typeof sql === 'string' && sql.includes('WITH RECURSIVE ancestors') && sql.includes('MAX(hops_from_target) AS depth')) {
+          return Promise.resolve({ rows: [{ depth: 0 }] });
+        }
+        if (typeof sql === 'string' && sql.includes('WITH RECURSIVE ancestors')) {
+          return Promise.resolve({ rows: [{ id: 1, parent_team_id: null, callsign_prefix: 'FENZ', country_code: null, color: 'Red', callsign_name_format: 'full_name', depth: 0 }] });
+        }
+        if (typeof sql === 'string' && sql.includes('FROM channels')) {
+          return Promise.resolve({ rows: channels });
+        }
+        if (typeof sql === 'string' && sql.includes('INSERT INTO teams')) {
+          return Promise.resolve({ rows: [{ id: 10, name: 'x', parent_team_id: 2 }] });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+    }
+    const insertCalls = () => pool.query.mock.calls.filter(([sql]) => typeof sql === 'string' && sql.includes('INSERT INTO teams'));
+    it.each(['Ops_READ', 'Ops_write', 'a_Read b', '_WRITE'])('Team.create rejects the name %p before anything is written', async (name) => {
+      mockSubTeamCreate();
+      await expect(Team.create({ name, parent_team_id: 2 })).rejects.toThrow(Team.TeamNameReservedTokenError);
+      await expect(Team.create({ name, parent_team_id: null })).rejects.toThrow(Team.TeamNameReservedTokenError);
+      expect(insertCalls()).toHaveLength(0);
+      expect(pool.query).not.toHaveBeenCalled();
+    });
+    it('Team.update rejects a rename to such a name before any query', async () => {
+      pool.query.mockResolvedValue({ rows: [] });
+      await expect(Team.update(5, { name: 'Ops_READ' })).rejects.toThrow(Team.TeamNameReservedTokenError);
+      expect(pool.query).not.toHaveBeenCalled();
+    });
+    it('Team.create rejects a Sub_Team whose Authentik group name another channel of the Organisation already has (a custom channel here)', async () => {
+      // A custom channel "Teams - FENZ - Station 1 - Ops" and a new Sub_Team called "Station 1 - Ops"
+      mockSubTeamCreate({ channels: [{ id: 31, team_id: 9, display_name: 'Teams - FENZ - Station 1 - Ops' }] });
+      const error = await Team.create({ name: 'Station 1 - Ops', parent_team_id: 2 }).catch((e) => e);
+      expect(error).toBeInstanceOf(Team.TeamNameConflictError);
+      expect(error.existingName).toBe('Teams - FENZ - Station 1 - Ops');
+      expect(insertCalls()).toHaveLength(0);
+    });
+    it('Team.create rejects it when the existing channel differs only by accents or case', async () => {
+      mockSubTeamCreate({ channels: [{ id: 31, team_id: 9, display_name: 'Teams - FENZ - Ngā Tai' }] });
+      await expect(Team.create({ name: 'NGA TAI', parent_team_id: 2 })).rejects.toThrow(Team.TeamNameConflictError);
+      expect(insertCalls()).toHaveLength(0);
+    });
+    it('Team.create looks only at the Organisation\'s own channels (a prefix filter), and lets an unrelated name through', async () => {
+      mockSubTeamCreate({ channels: [{ id: 31, team_id: 9, display_name: 'Teams - FENZ - Station 2' }] });
+      await Team.create({ name: 'Station 1', parent_team_id: 2 });
+      const lookup = pool.query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('FROM channels'));
+      expect(lookup[1][0]).toBe('Teams - FENZ%');
+      expect(insertCalls()).toHaveLength(1);
+    });
+    it('Team.update checks the group name on a rename and excludes the team\'s own channels', async () => {
+      pool.query.mockImplementation((sql) => {
+        if (typeof sql === 'string' && sql.includes('SELECT * FROM teams WHERE id')) {
+          return Promise.resolve({ rows: [{ id: 5, parent_team_id: 2, name: 'Old' }] });
+        }
+        if (typeof sql === 'string' && sql.includes('WITH RECURSIVE ancestors')) {
+          return Promise.resolve({ rows: [{ id: 1, parent_team_id: null, callsign_prefix: 'FENZ', country_code: null }, { id: 2, parent_team_id: 1 }] });
+        }
+        if (typeof sql === 'string' && sql.includes('FROM channels')) {
+          return Promise.resolve({ rows: [{ id: 31, team_id: 9, display_name: 'Teams - FENZ - Cave' }] });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+      await expect(Team.update(5, { name: 'cave' })).rejects.toThrow(Team.TeamNameConflictError);
+      const lookup = pool.query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('FROM channels'));
+      expect(lookup[1]).toEqual(['Teams - FENZ%', 5, null]);
+      expect(pool.query.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('UPDATE teams'))).toBe(false);
+    });
+    it('Team.update does not check the group name when the name and the parent are unchanged (an edit of something else)', async () => {
+      pool.query.mockImplementation((sql) => {
+        if (typeof sql === 'string' && sql.includes('SELECT * FROM teams WHERE id')) {
+          return Promise.resolve({ rows: [{ id: 5, parent_team_id: 2, name: 'Cave' }] });
+        }
+        if (typeof sql === 'string' && sql.includes('WITH RECURSIVE ancestors')) {
+          return Promise.resolve({ rows: [{ id: 1, parent_team_id: null, callsign_prefix: 'FENZ', country_code: null }, { id: 2, parent_team_id: 1 }] });
+        }
+        if (typeof sql === 'string' && sql.includes('UPDATE teams')) {
+          return Promise.resolve({ rows: [{ id: 5, name: 'Cave' }] });
+        }
+        return Promise.resolve({ rows: [] });
+      });
+      await Team.update(5, { name: 'Cave', parent_team_id: 2, description: 'new text' });
+      expect(pool.query.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('FROM channels'))).toBe(false);
+    });
+  });
   describe('Team.update enforces org-wide name uniqueness on rename and re-parent', () => {
     it('throws TeamNameConflictError on a RENAME that collides with another team in the same org, without UPDATE', async () => {
       pool.query.mockImplementation((sql) => {
@@ -4226,7 +4345,7 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
           return Promise.resolve({ rows: [{ id: 1, parent_team_id: null }, { id: 2, parent_team_id: 1 }] });
         }
         if (typeof sql === 'string' && sql.includes('WITH RECURSIVE org_subtree')) {
-          return Promise.resolve({ rows: [{ id: 88 }] }); // a collision
+          return Promise.resolve({ rows: [{ id: 88, name: 'Auckland' }] }); // a collision
         }
         return Promise.resolve({ rows: [] });
       });
@@ -4259,8 +4378,8 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
       await Team.update(5, { name: 'Auckland' });
 
       const subtreeCall = pool.query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('WITH RECURSIVE org_subtree'));
-      // Excludes teamId 5 (org id 1, name 'Auckland', exclude 5).
-      expect(subtreeCall[1]).toEqual([1, 'Auckland', 5]);
+      // Excludes teamId 5 (org id 1, exclude 5).
+      expect(subtreeCall[1]).toEqual([1, 5]);
       const updateCalls = pool.query.mock.calls.filter(([sql]) => typeof sql === 'string' && sql.includes('UPDATE teams'));
       expect(updateCalls).toHaveLength(1);
     });
@@ -4277,7 +4396,7 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
           return Promise.resolve({ rows: [{ id: 8, parent_team_id: null }, { id: 9, parent_team_id: 8 }] });
         }
         if (typeof sql === 'string' && sql.includes('WITH RECURSIVE org_subtree')) {
-          return Promise.resolve({ rows: [{ id: 88 }] }); // collision in the destination org
+          return Promise.resolve({ rows: [{ id: 88, name: 'Auckland' }] }); // collision in the destination org
         }
         return Promise.resolve({ rows: [] });
       });
@@ -4288,7 +4407,7 @@ describe('Team org-wide name uniqueness (Team.assertNameUniqueInOrganisation + c
 
       // The check resolved the DESTINATION org (root 8), not the current one.
       const subtreeCall = pool.query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('WITH RECURSIVE org_subtree'));
-      expect(subtreeCall[1]).toEqual([8, 'Auckland', 5]);
+      expect(subtreeCall[1]).toEqual([8, 5]);
       const updateCalls = pool.query.mock.calls.filter(([sql]) => typeof sql === 'string' && sql.includes('UPDATE teams'));
       expect(updateCalls).toHaveLength(0);
     });

@@ -1316,6 +1316,48 @@ describe('SyncWorker Authentik failure classification wiring', () => {
       expect(updateCall[1]).toEqual(['existing-pk-9', 10]);
     });
 
+    // A name collision must never hand one team another team's group (nzism: group names that fold to the same text)
+    describe('refuses to reuse a group that belongs to someone else', () => {
+      function mockAuthentikWithGroup(attributes) {
+        global.fetch = jest.fn().mockImplementation((url, options) => {
+          if (options?.method === 'POST') return Promise.resolve({ ok: false, status: 400, statusText: 'Bad Request' });
+          if (options?.method === 'PATCH') return Promise.resolve({ ok: true, status: 200 });
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ results: [{ pk: 'their-pk', name: 'tak_Teams - LSAR', attributes }] })
+          });
+        });
+      }
+      it.each([
+        ['another team', { agencyId: 99, channelId: 77, channelName: 'Teams - LSAR' }],
+        ['another channel of the same team', { agencyId: 5, channelId: 77 }]
+      ])('fails the operation permanently for a group held by %s: no attribute PATCH, no pk written back', async (_label, attributes) => {
+        mockChannelQueries({ id: 10, team_id: 5, display_name: 'Teams - LSAR', description: 'desc', authentik_group_id: null });
+        mockAuthentikWithGroup(attributes);
+        await worker.executeOperationSafely({ ...baseOperation });
+        expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'PATCH')).toBe(false);
+        const writeBack = worker.pool.query.mock.calls.find(
+          ([sql]) => typeof sql === 'string' && sql.includes('UPDATE channels SET authentik_group_id')
+        );
+        expect(writeBack).toBeUndefined();
+        const failed = worker.pool.query.mock.calls.find(
+          ([sql, params]) => typeof sql === 'string' && sql.includes('failure_category') && params && params[1] === 'permanent'
+        );
+        expect(failed).toBeDefined();
+      });
+      it('still reuses a group that carries this very team and channel, and one that carries no owner', async () => {
+        for (const attributes of [{ agencyId: 5, channelId: 10 }, { description: 'made by hand' }, undefined]) {
+          mockChannelQueries({ id: 10, team_id: 5, display_name: 'Teams - LSAR', description: 'desc', authentik_group_id: null });
+          mockAuthentikWithGroup(attributes);
+          await worker.executeOperationSafely({ ...baseOperation });
+          expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'PATCH')).toBe(true);
+          const writeBack = worker.pool.query.mock.calls.find(
+            ([sql]) => typeof sql === 'string' && sql.includes('UPDATE channels SET authentik_group_id')
+          );
+          expect(writeBack[1]).toEqual(['their-pk', 10]);
+        }
+      });
+    });
     it('is a no-op success (no fetch, no update) when the channel already has a group id', async () => {
       mockChannelQueries({ id: 10, team_id: 5, display_name: 'Teams - LSAR', description: 'desc', authentik_group_id: 'already-set-pk' });
       global.fetch = jest.fn();

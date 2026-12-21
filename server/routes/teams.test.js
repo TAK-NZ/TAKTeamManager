@@ -41,6 +41,7 @@ jest.mock('../models/Team', () => {
     OrganisationCallsignPrefixImmutableError,
     CallsignPrefixConflictError,
     TeamNameConflictError,
+    TeamNameReservedTokenError,
     CountryCodeSubTeamError,
     CountryCodeInvalidError,
     OrganisationCountryCodeImmutableError
@@ -70,6 +71,7 @@ jest.mock('../models/Team', () => {
     OrganisationCallsignPrefixImmutableError,
     CallsignPrefixConflictError,
     TeamNameConflictError,
+    TeamNameReservedTokenError,
     CountryCodeSubTeamError,
     CountryCodeInvalidError,
     OrganisationCountryCodeImmutableError
@@ -1448,6 +1450,20 @@ describe('pseudonymousUsernames validation (takserver-enrollment Requirements 6.
       expect(res.body.error).toBe('A team named "Auckland" already exists in this Organisation');
       expect(res.body.team).toBeUndefined();
     });
+    it('responds 400 with the reason when Team.create throws TeamNameReservedTokenError (a name with _READ or _WRITE)', async () => {
+      Team.create.mockRejectedValue(new Team.TeamNameReservedTokenError('Ops_READ'));
+      const res = await request(app).post('/api/teams').send({ name: 'Ops_READ', parentTeamId: 2 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('_READ');
+      expect(res.body.error).toContain('_WRITE');
+      expect(res.body.team).toBeUndefined();
+    });
+    it('names the existing team when the name is only a near-duplicate (accents or capitals)', async () => {
+      Team.create.mockRejectedValue(new Team.TeamNameConflictError('Maori', 'Māori'));
+      const res = await request(app).post('/api/teams').send({ name: 'Maori', parentTeamId: 2 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('"Māori"');
+    });
   });
 
   describe('PUT /api/teams/:teamId', () => {
@@ -1503,6 +1519,12 @@ describe('pseudonymousUsernames validation (takserver-enrollment Requirements 6.
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('A team named "Auckland" already exists in this Organisation');
       expect(res.body.team).toBeUndefined();
+    });
+    it('responds 400 when Team.update throws TeamNameReservedTokenError (a rename to a name with _WRITE)', async () => {
+      Team.update.mockRejectedValue(new Team.TeamNameReservedTokenError('Ops_WRITE'));
+      const res = await request(app).put('/api/teams/42').send({ name: 'Ops_WRITE' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('_WRITE');
     });
 
     it('passes a supplied pseudonymousUsernames through to Team.update as pseudonymous_usernames', async () => {

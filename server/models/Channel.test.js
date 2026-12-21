@@ -754,3 +754,42 @@ describe('Channel.updateCustomChannel (bugfix: no edit action / no way to set a 
     expect(client.release).toHaveBeenCalledTimes(1);
   });
 });
+describe('Channel.createCustomChannel: names TAK Server would misread or merge', () => {
+  let originalFetch;
+  const TEAM = { id: 7, name: 'Station 1', parent_team_id: 3, root_prefix: 'FENZ' };
+  function backPool(channels = []) {
+    pool.query.mockImplementation((sql) => {
+      if (typeof sql === 'string' && sql.includes('WITH RECURSIVE root_team')) return Promise.resolve({ rows: [TEAM] });
+      if (typeof sql === 'string' && sql.includes('FROM channels')) return Promise.resolve({ rows: channels });
+      return Promise.resolve({ rows: [] });
+    });
+  }
+  beforeEach(() => {
+    jest.clearAllMocks();
+    originalFetch = global.fetch;
+    global.fetch = jest.fn();
+  });
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+  it.each(['Ops_READ', 'x_write', 'Radio_Write 2'])('rejects the suffix %p before any Authentik call or database client', async (suffix) => {
+    backPool();
+    await expect(Channel.createCustomChannel(7, suffix, [])).rejects.toThrow(Channel.ChannelNameError);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+  it('rejects a name whose group another channel of the Organisation already has, folding accents and case', async () => {
+    backPool([{ id: 31, team_id: 9, display_name: 'Teams - FENZ - Station 1 - Rādio' }]);
+    const error = await Channel.createCustomChannel(7, 'RADIO', []).catch((e) => e);
+    expect(error).toBeInstanceOf(Channel.ChannelNameError);
+    expect(error.message).toContain('Teams - FENZ - Station 1 - Rādio');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+  it('looks only at channels that start the same way, and does not log a fixable name as a server error', async () => {
+    backPool([{ id: 31, team_id: 9, display_name: 'Teams - FENZ - Station 1 - Ops' }]);
+    await Channel.createCustomChannel(7, 'Ops', []).catch(() => {});
+    const lookup = pool.query.mock.calls.find(([sql]) => typeof sql === 'string' && sql.includes('FROM channels'));
+    expect(lookup[1][0]).toBe('Teams - FENZ%');
+    expect(mockLoggerInstance.error).not.toHaveBeenCalled();
+  });
+});
