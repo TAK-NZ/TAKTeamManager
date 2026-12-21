@@ -24,9 +24,12 @@ jest.mock('../middleware/requestContext', () => ({
   getLogger: () => ({ info: jest.fn(), error: jest.fn(), warn: jest.fn() })
 }));
 
+jest.mock('../services/CloudTakClientMixService');
+
 const express = require('express');
 const request = require('supertest');
 const pool = require('../config/database');
+const CloudTakClientMixService = require('../services/CloudTakClientMixService');
 
 function buildApp() {
   const app = express();
@@ -289,5 +292,93 @@ describe('GET /api/statistics: client mix', () => {
     expect(res.status).toBe(200);
     expect(res.body.series).toHaveLength(2);
     expect(res.body.clients).toBeNull();
+  });
+});
+
+describe('GET /api/statistics: CloudTAK sub-family split', () => {
+  const ORIGINAL_TZ = process.env.DISPLAY_TIMEZONE;
+  const ORIGINAL_IGNORED = process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
+  const ORIGINAL_FLAG = process.env.CLOUDTAK_SESSIONS_ENABLED;
+  let app;
+  const seriesRows = [
+    { day: '2026-12-19', dau_users: 3, dau_team_devices: 0, total_users: 10, total_teams: 2, total_team_devices: 0, total_channels: 4 },
+    { day: '2026-12-20', dau_users: 4, dau_team_devices: 0, total_users: 10, total_teams: 2, total_team_devices: 0, total_channels: 4 }
+  ];
+  const backPool = (now = []) => {
+    pool.query.mockImplementation(async (sql) => {
+      if (sql.includes('FROM client_daily_activity')) return { rows: [] };
+      if (sql.includes('d.client_family')) return { rows: now };
+      return { rows: seriesRows };
+    });
+  };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.DISPLAY_TIMEZONE = 'Pacific/Auckland';
+    delete process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
+    app = buildApp();
+  });
+  afterEach(() => {
+    if (ORIGINAL_TZ === undefined) delete process.env.DISPLAY_TIMEZONE;
+    else process.env.DISPLAY_TIMEZONE = ORIGINAL_TZ;
+    if (ORIGINAL_IGNORED === undefined) delete process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
+    else process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES = ORIGINAL_IGNORED;
+    if (ORIGINAL_FLAG === undefined) delete process.env.CLOUDTAK_SESSIONS_ENABLED;
+    else process.env.CLOUDTAK_SESSIONS_ENABLED = ORIGINAL_FLAG;
+  });
+
+  it('flag off: a cloudtak-family row produces a plain cloudtak count, and the classifier is never called', async () => {
+    delete process.env.CLOUDTAK_SESSIONS_ENABLED;
+    backPool([
+      { client_uid: 'alice (Web)', client_family: 'cloudtak', user_id: 1, username: 'alice' },
+      { client_uid: 'bob (Web)', client_family: 'cloudtak', user_id: 2, username: 'bob' }
+    ]);
+
+    const res = await request(app).get('/api/statistics');
+
+    expect(res.status).toBe(200);
+    expect(res.body.clients.now).toEqual({ total: 2, families: { cloudtak: 2 } });
+    expect(CloudTakClientMixService.classifyActiveSessionFamiliesCached).not.toHaveBeenCalled();
+  });
+
+  it('flag on: one user classifies into two sub-families, a second user\'s classification fails and falls back to the lumped count', async () => {
+    process.env.CLOUDTAK_SESSIONS_ENABLED = 'true';
+    backPool([
+      { client_uid: 'alice (Web)', client_family: 'cloudtak', user_id: 1, username: 'alice' },
+      { client_uid: 'bob (Web)', client_family: 'cloudtak', user_id: 2, username: 'bob' }
+    ]);
+    CloudTakClientMixService.classifyActiveSessionFamiliesCached.mockImplementation(async (username) => {
+      if (username === 'alice') {
+        return { ok: true, sessions: [{ id: 's-ios', family: 'cloudtak_ios' }, { id: 's-web', family: 'cloudtak_desktop_web' }] };
+      }
+      return { ok: false };
+    });
+
+    const res = await request(app).get('/api/statistics');
+
+    expect(res.status).toBe(200);
+    expect(res.body.clients.now).toEqual({
+      total: 3,
+      families: { cloudtak_ios: 1, cloudtak_desktop_web: 1, cloudtak: 1 }
+    });
+  });
+
+  it('flag on: a classifier that throws falls back to the lumped count for that user only, never nulling the response', async () => {
+    process.env.CLOUDTAK_SESSIONS_ENABLED = 'true';
+    backPool([
+      { client_uid: 'alice (Web)', client_family: 'cloudtak', user_id: 1, username: 'alice' },
+      { client_uid: 'bob (Web)', client_family: 'cloudtak', user_id: 2, username: 'bob' }
+    ]);
+    CloudTakClientMixService.classifyActiveSessionFamiliesCached.mockImplementation(async (username) => {
+      if (username === 'alice') throw new Error('CloudTAK boom');
+      return { ok: true, sessions: [{ id: 's-android', family: 'cloudtak_android' }] };
+    });
+
+    const res = await request(app).get('/api/statistics');
+
+    expect(res.status).toBe(200);
+    expect(res.body.clients.now).toEqual({
+      total: 2,
+      families: { cloudtak: 1, cloudtak_android: 1 }
+    });
   });
 });

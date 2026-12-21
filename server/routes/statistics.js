@@ -6,7 +6,9 @@ const { getLogger } = require('../middleware/requestContext');
 const pool = require('../config/database');
 const { getIgnoredUsernamePrefixes } = require('../config/authentikSyncIgnore');
 const { escapeLikePattern } = require('../utils/directoryScope');
-const { familyFromClientUid } = require('../utils/clientFamily');
+const { familyFromClientUid, CLIENT_FAMILIES } = require('../utils/clientFamily');
+const { isCloudTakSessionsEnabled } = require('../config/cloudtakSessions');
+const CloudTakClientMixService = require('../services/CloudTakClientMixService');
 const router = express.Router();
 
 /**
@@ -53,10 +55,15 @@ const ALLOWED_WINDOWS = Object.freeze([8, 30, 90, 365]);
  *   now   device/session instances connected at this moment, per Client_Family. `tak_devices.client_family` (written by
  *         the Subscription_Poller while a device is connected) decides; a device with none yet is read from the shape of
  *         its Client_Uid. `total` is the sum of the families by construction (every row is one device/connection, so the
- *         same person on two devices or two kinds of client counts twice).
+ *         same person on two devices or two kinds of client counts twice). With `CLOUDTAK_SESSIONS_ENABLED` on, a
+ *         `cloudtak` row is replaced by that person's classified `cloudtak_ios`/`cloudtak_android`/
+ *         `cloudtak_desktop_web` entries (one per their currently-active CloudTAK session, so three concurrent
+ *         sessions on three kinds of client show as three entries, not one) -- falling back to the lumped `cloudtak`
+ *         count for that person alone when the flag is off or their classification fails this request.
  *   days  per calendar day of the window (gap-filled, oldest to newest), device-days per family from
  *         `client_daily_activity` -- its primary key is (day, client_uid, family), so counting rows already counts
- *         distinct devices per day.
+ *         distinct devices per day. The CloudTAK sub-families are written there directly by
+ *         `SubscriptionPoller.recordCloudTakSubFamilies()`, so this read needs no extra step for `days`.
  *
  * The same population as the Users series: human users only (`is_team_device = false`), ignored-prefix usernames left
  * out. Families with no instances are omitted from the maps.
@@ -87,9 +94,39 @@ async function fetchClientMix(windowDays, displayTimezone, ignoredPrefixPatterns
     )
   ]);
   const nowFamilies = {};
+  // CloudTAK rows are routed here by username rather than straight into `nowFamilies`, so each person's
+  // classification (below) can replace or fall back for their own device-row count alone.
+  const cloudTakRowsByUsername = new Map();
   for (const row of nowResult.rows) {
     const family = row.client_family || familyFromClientUid(row.client_uid);
-    nowFamilies[family] = (nowFamilies[family] || 0) + 1;
+    if (family === CLIENT_FAMILIES.CLOUDTAK) {
+      cloudTakRowsByUsername.set(row.username, (cloudTakRowsByUsername.get(row.username) || 0) + 1);
+    } else {
+      nowFamilies[family] = (nowFamilies[family] || 0) + 1;
+    }
+  }
+  if (!isCloudTakSessionsEnabled()) {
+    for (const deviceRowCount of cloudTakRowsByUsername.values()) {
+      nowFamilies[CLIENT_FAMILIES.CLOUDTAK] = (nowFamilies[CLIENT_FAMILIES.CLOUDTAK] || 0) + deviceRowCount;
+    }
+  } else {
+    for (const [username, deviceRowCount] of cloudTakRowsByUsername) {
+      try {
+        const result = await CloudTakClientMixService.classifyActiveSessionFamiliesCached(username);
+        if (result.ok && result.sessions.length > 0) {
+          for (const session of result.sessions) {
+            nowFamilies[session.family] = (nowFamilies[session.family] || 0) + 1;
+          }
+        } else {
+          nowFamilies[CLIENT_FAMILIES.CLOUDTAK] = (nowFamilies[CLIENT_FAMILIES.CLOUDTAK] || 0) + deviceRowCount;
+        }
+      } catch (error) {
+        // One person's CloudTAK failure must never null out the whole clients response -- fall back to the
+        // lumped count for them alone, same as a classification that reported ok:false.
+        getLogger().warn({ err: error, username }, 'Failed to classify CloudTAK sub-families for the statistics; falling back to the lumped count for this user');
+        nowFamilies[CLIENT_FAMILIES.CLOUDTAK] = (nowFamilies[CLIENT_FAMILIES.CLOUDTAK] || 0) + deviceRowCount;
+      }
+    }
   }
   const total = Object.values(nowFamilies).reduce((sum, count) => sum + count, 0);
   const byDay = new Map(dayList.map((day) => [day, {}]));

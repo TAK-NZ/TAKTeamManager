@@ -46,7 +46,7 @@ describe('client mix cards', () => {
       await mount(<ClientNowCard now={{ total: 5, families: { cloudtak: 3, atak: 2, takx: 0 } }} />)
       expect(rowsOf()).toEqual([
         ['ATAK', '2', '40%'],
-        ['CloudTAK', '3', '60%'],
+        ['CloudTAK (not split)', '3', '60%'],
         ['Total', '5', '100%']
       ])
       expect(container.textContent).toContain('connected')
@@ -73,6 +73,19 @@ describe('client mix cards', () => {
       expect(container.querySelector('[aria-hidden="true"] [data-slices]')).not.toBeNull()
       expect(container.querySelector('table caption').textContent).toMatch(/connected now/i)
     })
+    it('renders the literal "3 entries" scenario: one person on CloudTAK iOS, web and Android at once shows as 3 distinct rows', async () => {
+      await mount(<ClientNowCard now={{ total: 3, families: { atak: 1, cloudtak_ios: 1, cloudtak_desktop_web: 1 } }} />)
+      const rows = rowsOf()
+      expect(rows).toHaveLength(4) // 3 families + the Total row
+      const labels = rows.slice(0, 3).map((row) => row[0])
+      expect(new Set(labels).size).toBe(3)
+      expect(rows.slice(0, 3)).toEqual([
+        ['ATAK', '1', '33%'],
+        ['CloudTAK (iOS app)', '1', '33%'],
+        ['CloudTAK (Web / desktop)', '1', '33%']
+      ])
+      expect(rows[3]).toEqual(['Total', '3', '100%'])
+    })
   })
   describe('ClientDailyCard', () => {
     const DAYS = Array.from({ length: 9 }, (_, i) => ({
@@ -91,7 +104,7 @@ describe('client mix cards', () => {
       await mount(<ClientDailyCard days={DAYS} windowDays={30} />)
       const rows = rowsOf()
       expect(rows[0]).toEqual(['ATAK', '2', '2', '2', '2', '2', '2', '2', '25%'])
-      expect(rows[1]).toEqual(['CloudTAK', '6', '6', '6', '6', '6', '6', '6', '75%'])
+      expect(rows[1]).toEqual(['CloudTAK (not split)', '6', '6', '6', '6', '6', '6', '6', '75%'])
       const headers = Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent)
       expect(headers).toEqual(['Client', '12-12', '12-13', '12-14', '12-15', '12-16', '12-17', '12-18', 'Share of window'])
     })
