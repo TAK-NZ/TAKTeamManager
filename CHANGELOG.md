@@ -13,7 +13,7 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
-### Unreleased
+### v2026.12.4
 - :rocket: The database now refuses to change the audit log. Triggers on `audit_logs` (migration `1791300000000_audit-logs-append-only.cjs`) reject every `UPDATE` and `TRUNCATE`, and reject a `DELETE` unless the transaction has set `app.audit_retention` to exactly `on`. The retention job no longer runs its own `DELETE`: it calls the new function `purge_expired_audit_logs(days)`, which sets that flag for its transaction only and removes entries older than `days` (it refuses fewer than 1 day). The triggers do not stop the table's owner, which is the application's database role, so they guard against mistakes and misuse of the application, not against someone holding the database credentials
 - :rocket: GitHub Actions: the demo and production deploy workflows have a top-level `permissions: contents: read`. `id-token: write` is granted only to the jobs that assume the AWS role (the build and deploy jobs); the test and architecture jobs no longer get it
 - :bug: The sync worker now waits (up to 30 seconds) for the first load of the TAK Server admin credential before it starts the pollers. Before, `AdminCredentialRefreshJob.start()` returned before that first load finished, so the pollers' immediate first call could run without the credential and CA and fail with `SELF_SIGNED_CERT_IN_CHAIN`, which cleared itself on the next poll. `start()` now returns the first-pass promise
