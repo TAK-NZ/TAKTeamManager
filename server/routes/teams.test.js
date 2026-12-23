@@ -42,6 +42,7 @@ jest.mock('../models/Team', () => {
     CallsignPrefixConflictError,
     TeamNameConflictError,
     TeamNameReservedTokenError,
+    TeamReparentNotAllowedError,
     CountryCodeSubTeamError,
     CountryCodeInvalidError,
     OrganisationCountryCodeImmutableError
@@ -72,6 +73,7 @@ jest.mock('../models/Team', () => {
     CallsignPrefixConflictError,
     TeamNameConflictError,
     TeamNameReservedTokenError,
+    TeamReparentNotAllowedError,
     CountryCodeSubTeamError,
     CountryCodeInvalidError,
     OrganisationCountryCodeImmutableError
@@ -739,41 +741,19 @@ describe('callsignPrefix character-class validation (Requirements 3.8, 3.9)', ()
       expect(Team.update).toHaveBeenCalled();
     });
 
-    // takserver-enrollment task 4.3 edge case: re-parenting a Sub_Team to
-    // become an Organisation via PUT (parentTeamId: null on a team whose
-    // CURRENT parent_team_id is non-null). `Team.update`'s own UPDATE
-    // statement sets `parent_team_id = $5` unconditionally (no guard
-    // against re-parenting), so this is possible in principle -- but
-    // this route's own Criterion 2.2 guard checks `team.parent_team_id
-    // === null` against the PRE-update row (`Team.findById`'s result,
-    // fetched before Team.update runs), not the team's prospective
-    // POST-update classification. A Sub_Team with no prefix that is
-    // re-parented to root therefore does NOT trip the "prefix required"
-    // check here, and Team.update has no independent check of its own
-    // for this case either (unlike callsign_level_selection/
-    // pseudonymous_usernames, which Team.update DOES re-derive
-    // Organisation-vs-Sub_Team status for on every update). This is
-    // documented as a discovered gap relative to Criterion 2.1's "an
-    // Organisation must have a prefix" intent -- not asserted as
-    // "correct" behaviour, since the resulting row would be an
-    // Organisation with an empty callsign_prefix. Retroactive enforcement
-    // on re-parent was flagged during test-writing rather than silently
-    // fixed, since design.md's own Criterion 2.8 discussion frames the
-    // requirement as enforced "in the create and edit paths" without
-    // naming re-parenting explicitly.
-    it('KNOWN GAP: re-parenting a prefix-less Sub_Team to become an Organisation (parentTeamId: null) is NOT retroactively required to carry a prefix', async () => {
+    // Moving a team out of its Organisation is refused by Team.update with a
+    // TeamReparentNotAllowedError (a Sub_Team made top-level, an Organisation
+    // put under a team, a move into another Organisation or into its own
+    // subtree); the route turns it into a client-correctable 400.
+    it('responds 400 with the TeamReparentNotAllowedError message when Team.update refuses a move', async () => {
       Team.findById.mockResolvedValue({ id: 43, color: 'Blue', parent_team_id: 9, callsign_prefix: null });
-      Team.update.mockResolvedValue({ id: 43, parent_team_id: null, callsign_prefix: null });
-
+      Team.update.mockRejectedValue(new Team.TeamReparentNotAllowedError('A team cannot be moved to a different Organisation.'));
       const res = await request(app)
         .put('/api/teams/43')
-        .send({ parentTeamId: null });
-
-      // Current behaviour: accepted, and Team.update is reached -- the
-      // Criterion 2.2 guard only fires when the team was ALREADY an
-      // Organisation before this request.
-      expect(res.status).toBe(200);
-      expect(Team.update).toHaveBeenCalledWith('43', expect.objectContaining({ parent_team_id: null }));
+        .send({ parentTeamId: 77 });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('A team cannot be moved to a different Organisation.');
+      expect(res.body.team).toBeUndefined();
     });
   });
 });
@@ -1096,6 +1076,24 @@ describe('callsignLevelSelection validation (Requirements 5.1, 5.2, 5.6)', () =>
       expect(UserAttributesService.updateTeamUserAttributes).not.toHaveBeenCalled();
     });
 
+    it('calls UserAttributesService.updateTeamUserAttributes when the parent changes', async () => {
+      Team.findById.mockResolvedValue({ id: 42, color: 'Blue', parent_team_id: 5 });
+      Team.update.mockResolvedValue({ id: 42, parent_team_id: 6 });
+      const res = await request(app)
+        .put('/api/teams/42')
+        .send({ parentTeamId: 6 });
+      expect(res.status).toBe(200);
+      expect(UserAttributesService.updateTeamUserAttributes).toHaveBeenCalledWith('42');
+    });
+    it('does NOT call UserAttributesService.updateTeamUserAttributes when the parent is resubmitted unchanged', async () => {
+      Team.findById.mockResolvedValue({ id: 42, color: 'Blue', parent_team_id: 5 });
+      Team.update.mockResolvedValue({ id: 42, parent_team_id: 5 });
+      const res = await request(app)
+        .put('/api/teams/42')
+        .send({ parentTeamId: 5 });
+      expect(res.status).toBe(200);
+      expect(UserAttributesService.updateTeamUserAttributes).not.toHaveBeenCalled();
+    });
     // Callsign Team-segment separator toggle: a callsignTeamHyphenated
     // change must also trigger the same regeneration, since it changes
     // how every member's assembled callsign is JOINED going forward.

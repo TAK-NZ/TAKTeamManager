@@ -121,8 +121,11 @@ export function buildTeamSubmitPayload(formData) {
 //     `Team.isAdmin` would say yes to for this caller.
 //
 // The team currently being edited is excluded either way -- a team can
-// never be its own parent -- matching this dropdown's pre-existing
-// behaviour (unchanged from before this fix).
+// never be its own parent. When EDITING, the list is also limited to teams
+// in the same Organisation that are not inside the edited team's own
+// subtree: a team cannot be moved to another Organisation, so the other
+// Organisations' teams are not offered (see Team.update's
+// TeamReparentNotAllowedError).
 //
 // A `can_manage` value that is missing entirely (e.g. a caller on an
 // older cached response, or a test fixture that predates this field) is
@@ -135,13 +138,46 @@ export function buildTeamSubmitPayload(formData) {
 // Exported for direct unit testing, matching this file's convention of
 // testing extracted pure logic without rendering the component.
 export function parentTeamCandidates(teams, editingTeam, isGlobalManager) {
-  const withoutSelf = (teams || []).filter(t => t.id !== (editingTeam ? editingTeam.id : undefined))
-  if (isGlobalManager) {
-    return withoutSelf
+  const all = teams || []
+  const editingId = editingTeam ? editingTeam.id : undefined
+  const withoutSelf = all.filter(t => t.id !== editingId)
+  let candidates = withoutSelf
+  if (editingTeam) {
+    // Moving an existing team is only allowed within its own Organisation,
+    // and never underneath itself or one of its own Sub-teams (the server
+    // refuses both). Walk `parent_team_id` links over the loaded list; a
+    // parent that is not in the list stands in for its own root, so two teams
+    // that share an unloaded ancestor still compare as the same Organisation.
+    const byId = new Map(all.map(t => [t.id, t]))
+    const rootIdOf = (team) => {
+      let node = team
+      for (let hops = 0; hops < 50; hops++) {
+        if (node.parent_team_id === null || node.parent_team_id === undefined) return node.id
+        const next = byId.get(node.parent_team_id)
+        if (!next) return node.parent_team_id
+        node = next
+      }
+      return node.id
+    }
+    const isInsideEditedTeam = (team) => {
+      let node = team
+      for (let hops = 0; hops < 50 && node; hops++) {
+        if (node.id === editingId) return true
+        node = byId.get(node.parent_team_id)
+      }
+      return false
+    }
+    const editingRootId = rootIdOf(byId.get(editingId) || editingTeam)
+    candidates = withoutSelf.filter(t => !isInsideEditedTeam(t) && rootIdOf(t) === editingRootId)
   }
-  return withoutSelf.filter(t => t.can_manage === true)
+  const manageable = isGlobalManager ? candidates : candidates.filter(t => t.can_manage === true)
+  // The current parent always stays selectable so the field shows it, even
+  // for a Team_Admin who does not administer it (picking it changes nothing).
+  const currentParent = editingTeam && editingTeam.parent_team_id != null
+    ? candidates.find(t => t.id === editingTeam.parent_team_id)
+    : undefined
+  return currentParent && !manageable.includes(currentParent) ? [currentParent, ...manageable] : manageable
 }
-
 // Small inline indicator shown next to a form field's label, making it
 // unambiguous at a glance whether a field can still be changed once the
 // team exists: a green OPEN padlock for a field that remains editable
@@ -439,6 +475,8 @@ export default function TeamFormDialog({
   // editable on both create AND edit; there was previously no supported
   // way to correct one after creation at all.
   const prefixLocked = !!editingTeam && !formData.parentTeamId
+  // An existing Organisation cannot be moved underneath another team.
+  const parentLocked = !!editingTeam && !editingTeam.parent_team_id
 
   // Foreign_Partner Organisation country prefix feature: locked under the
   // SAME condition as the Prefix field above -- mirroring the server's
@@ -782,8 +820,11 @@ export default function TeamFormDialog({
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                   Parent Team
                   <FieldLockIndicator
-                    locked={false}
-                    editableReason="Editable at any time, before or after creation"
+                    locked={parentLocked}
+                    lockedReason="An Organisation cannot be moved underneath another team"
+                    editableReason={editingTeam
+                      ? 'Can be changed to another team in the same Organisation'
+                      : 'Editable at any time, before or after creation'}
                   />
                   {/* Bugfix: this field sits in the RIGHT-hand column of
                       the Identity grid, close to the modal's own right
@@ -796,7 +837,12 @@ export default function TeamFormDialog({
                       `side="left"` follows the client convention: "open
                       leftward from trailing columns, rightward
                       elsewhere". */}
-                  <InfoTooltip text="Select a parent team to make this a Sub-team, or leave empty to make it a top-level Organisation." side="left" />
+                  <InfoTooltip
+                    text={editingTeam
+                      ? 'A team can only be moved to another team in its own Organisation. To put it under a different Organisation, create a new team there instead.'
+                      : 'Select a parent team to make this a Sub-team, or leave empty to make it a top-level Organisation.'}
+                    side="left"
+                  />
                 </label>
                 <select
                   value={formData.parentTeamId || ''}
@@ -824,8 +870,12 @@ export default function TeamFormDialog({
                     }
                   }}
                   className="input w-full"
+                  disabled={parentLocked}
                 >
-                  <option value="">No parent (Top-level team)</option>
+                  {/* An existing Sub_Team cannot become a top-level
+                      Organisation, so the empty choice is offered only when
+                      creating a team or for an Organisation (locked). */}
+                  {(!editingTeam || parentLocked) && <option value="">No parent (Top-level team)</option>}
                   {parentTeamCandidates(teams, editingTeam, isGlobalManager).map(t => (
                     <option key={t.id} value={t.id}>
                       {t.name}

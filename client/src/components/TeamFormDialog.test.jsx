@@ -104,9 +104,52 @@ describe('parentTeamCandidates (bugfix: re-parent dropdown filtering)', () => {
   })
 
   it('excludes the team currently being edited, for both a Global_Manager and a non-Global_Manager', () => {
-    const editingTeam = { id: 1 }
-    expect(parentTeamCandidates([teamA, teamB], editingTeam, true)).toEqual([teamB])
-    expect(parentTeamCandidates([teamA, teamB], editingTeam, false)).toEqual([])
+    const editingTeam = { id: 1, parent_team_id: 9 }
+    const org = { id: 9, name: 'Org', can_manage: true, parent_team_id: null }
+    const self = { id: 1, name: 'Alpha', can_manage: true, parent_team_id: 9 }
+    const sibling = { id: 2, name: 'Bravo', can_manage: true, parent_team_id: 9 }
+    expect(parentTeamCandidates([org, self, sibling], editingTeam, true)).toEqual([org, sibling])
+    expect(parentTeamCandidates([org, self, sibling], editingTeam, false)).toEqual([org, sibling])
+  })
+
+  describe('when editing an existing team (it can only move inside its own Organisation)', () => {
+    const org = { id: 10, name: 'Org', can_manage: true, parent_team_id: null }
+    const alpha = { id: 11, name: 'Alpha', can_manage: true, parent_team_id: 10 }
+    const mover = { id: 12, name: 'Mover', can_manage: true, parent_team_id: 11 }
+    const deep = { id: 13, name: 'Deep', can_manage: true, parent_team_id: 12 }
+    const bravo = { id: 14, name: 'Bravo', can_manage: true, parent_team_id: 10 }
+    const otherOrg = { id: 20, name: 'Other Org', can_manage: true, parent_team_id: null }
+    const otherSub = { id: 21, name: 'Other Sub', can_manage: true, parent_team_id: 20 }
+    const all = [org, alpha, mover, deep, bravo, otherOrg, otherSub]
+    const names = (list) => list.map(t => t.name).sort()
+
+    it('offers only teams of the same Organisation, not the team itself or anything inside it', () => {
+      expect(names(parentTeamCandidates(all, mover, true))).toEqual(['Alpha', 'Bravo', 'Org'])
+    })
+
+    it('never offers another Organisation or its teams, even to a Global_Manager', () => {
+      const offered = parentTeamCandidates(all, mover, true)
+      expect(offered).not.toContain(otherOrg)
+      expect(offered).not.toContain(otherSub)
+    })
+
+    it('offers nothing for an Organisation, since it cannot move underneath another team', () => {
+      expect(parentTeamCandidates(all, org, true)).toEqual([])
+      expect(parentTeamCandidates(all, otherOrg, true)).toEqual([])
+    })
+
+    it('still limits a non-Global_Manager to teams they can manage, but keeps the current parent selectable', () => {
+      const restricted = all.map(t => (t.id === 11 || t.id === 10 ? { ...t, can_manage: false } : t))
+      // Bravo is manageable; Alpha (the current parent) is not, but stays so the field can show it.
+      expect(names(parentTeamCandidates(restricted, restricted.find(t => t.id === 12), false))).toEqual(['Alpha', 'Bravo'])
+    })
+
+    it('treats a team whose ancestor is not in the loaded list as sharing that ancestor\'s Organisation', () => {
+      const a = { id: 31, name: 'A', can_manage: true, parent_team_id: 99 }
+      const b = { id: 32, name: 'B', can_manage: true, parent_team_id: 99 }
+      const c = { id: 33, name: 'C', can_manage: true, parent_team_id: 98 }
+      expect(names(parentTeamCandidates([a, b, c], a, true))).toEqual(['B'])
+    })
   })
 
   it('does not exclude any team when creating (editingTeam is null)', () => {
