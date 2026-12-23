@@ -23,6 +23,13 @@ import PhoneQuestionIcon from '../components/PhoneQuestionIcon'
 import DeviceListRow, { DeviceListHeader, DeviceListCard } from '../components/DeviceListRow'
 import { useCloudTakSessions, pickCloudTakSessionsHost } from '../components/CloudTakSessions'
 import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
+import { DataSyncHint } from '../components/DataSyncHint'
+import {
+  hasAtakDevice,
+  dataSyncHintStorageKey,
+  isDataSyncHintDismissed,
+  dismissDataSyncHint
+} from '../utils/dataSyncHint'
 // The Visibility_Pause_Pattern (device-management Requirements 19.1-19.3):
 // both auto-refreshing cards here ("My Channels"/"My Devices") share this one
 // mechanism. It was extracted to a shared util so the Admin page's stat cards
@@ -136,6 +143,10 @@ export default function Dashboard({ user }) {
   const [deviceToRevoke, setDeviceToRevoke] = useState(null)
   // "I lost my phone": the person signs themselves out everywhere
   const [lostMyPhoneOpen, setLostMyPhoneOpen] = useState(false)
+  // The "install the Data Sync plugin" hint for ATAK users. TAK Server cannot see which plugins a device has, so the
+  // hint cannot clear itself: the person hides it, and the choice is kept in localStorage per user.
+  const dataSyncHintKey = dataSyncHintStorageKey(user)
+  const [dataSyncHintDismissed, setDataSyncHintDismissed] = useState(() => isDataSyncHintDismissed(dataSyncHintKey))
   // The CloudTAK login sessions of the signed-in user, under their CloudTAK certificate. One
   // request serves the table and the phone cards (both are in the DOM). Off unless the user has
   // a CloudTAK certificate, and drawn only when the server says the feature is on (a 404 is off).
@@ -998,6 +1009,14 @@ export default function Dashboard({ user }) {
             </p>
           )}
 
+          {!devicesLoading && !dataSyncHintDismissed && hasAtakDevice(devices) && (
+            <DataSyncHint
+              onDismiss={() => {
+                dismissDataSyncHint(dataSyncHintKey)
+                setDataSyncHintDismissed(true)
+              }}
+            />
+          )}
           {devicesLoading ? (
             <div className="text-center py-8">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
