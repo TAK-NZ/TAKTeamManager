@@ -13,6 +13,9 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.11
+- :bug: The callsign-mismatch email's tick and cross are now two small hosted images (`https://tak.nz/images/email/badge-correct.png` and `badge-incorrect.png`, 44x44 shown at 22x22) instead of font characters. The characters from v2026.12.7 were drawn in whatever font each mail client picked, so on some the tick looked unlike the cross. An image looks the same everywhere. The labels stay as text, and a client that blocks remote images shows the alt text ("Correct" or "Incorrect") instead. The images are served by the TAK.NZ site, beside the logo the email already loads from there, and must be published before the migration (`1791600000000`, reversible) runs
+- :white_check_mark: Tests: the migration's body points the correct badge at the assigned row and the incorrect badge at the connected row, with alt text and pixel sizes, no longer uses the font characters, keeps the table on one line, keeps the four variables, and `down` restores exactly the previous body
 ### v2026.12.10
 - :arrow_up: `axios` 1.20.0 to 1.23.0 in the OIDC-setup Lambda's own lockfile (`cdk/src/oidc-setup/package-lock.json`, lockfile only, `package.json` unchanged). Dependabot alert #125 (GHSA-6746-99mh-37fc, high): in axios 1.7.6 up to 1.21.0, a polluted prototype made the fetch adapter's signal cleanup throw an uncaught exception. The lockfile also drops `proxy-from-env` and raises `follow-redirects` to `^1.16.2`, as axios 1.23.0 requires. `npm audit` is clean for this tree. The CI dependency audit covers only the root and client trees, so this tree is checked by Dependabot alone
 ### v2026.12.9
