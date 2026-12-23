@@ -346,6 +346,7 @@ export class TakTeamManagerStack extends cdk.Stack {
       takAdminCertSecret,
       takKeystorePassSecret,
       takLegacyKeystorePass,
+      cloudtakSessionsToken,
       offlineMapsEnabled: envConfig.app.offlineMapsEnabled,
       mapDownloadsBucket,
       envConfigBucket,

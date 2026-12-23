@@ -66,6 +66,14 @@ export interface SyncWorkerServiceProps {
   /** Temporary (Demo only): keep the default passphrase of an old TAK Server PKI instead of the secret. */
   takLegacyKeystorePass?: boolean;
 
+  // --- Optional: CloudTAK login sessions ---
+  /**
+   * CloudTAK's SESSION_MANAGER_TOKEN, injected as CLOUDTAK_SESSIONS_TOKEN with CLOUDTAK_SESSIONS_ENABLED=true. The worker
+   * needs it because the SubscriptionPoller runs here: it lists each CloudTAK-connected user's login sessions to record
+   * the daily client mix split into CloudTAK iOS / Android / desktop-web. Without it the poller sees the feature as off
+   * and writes the lumped `cloudtak` row ("CloudTAK (not split)") every day.
+   */
+  cloudtakSessionsToken?: secretsmanager.ISecret;
   // --- Optional: offline maps ---
   offlineMapsEnabled: boolean;
   mapDownloadsBucket?: s3.IBucket;
@@ -256,6 +264,13 @@ export class SyncWorkerService extends Construct {
       }
     }
 
+    // CloudTAK login sessions: the flag and the token travel together (same rule as AppService), so the feature is on
+    // only when the token is there. CLOUDTAK_URL (where to call) comes from the Part-2 S3 config file.
+    if (props.cloudtakSessionsToken) {
+      environment.CLOUDTAK_SESSIONS_ENABLED = 'true';
+      secrets.CLOUDTAK_SESSIONS_TOKEN = ecs.Secret.fromSecretsManager(props.cloudtakSessionsToken);
+      props.cloudtakSessionsToken.grantRead(executionRole);
+    }
     // Execution role reads every injected secret + decrypts at start.
     props.dbMasterSecret.grantRead(executionRole);
     props.jwtSecret.grantRead(executionRole);
