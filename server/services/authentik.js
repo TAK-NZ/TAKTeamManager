@@ -496,7 +496,7 @@ class AuthentikService {
 
   // Get user by username
   async getUserByUsername(username) {
-    const response = await this._authentikCall('read', () => this.client.get(`/core/users/?username=${username}`));
+    const response = await this._authentikCall('read', () => this.client.get(`/core/users/?username=${encodeURIComponent(username)}`));
     return response.data.results[0] || null;
   }
 

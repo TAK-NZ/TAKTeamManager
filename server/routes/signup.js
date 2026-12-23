@@ -8,6 +8,7 @@ const {
   createEmailKeyedLimiter
 } = require('../middleware/rateLimiters');
 const SignupFlowService = require('../services/SignupFlowService');
+const UserProvisioningService = require('../services/UserProvisioningService');
 const OrgInterestService = require('../services/OrgInterestService');
 
 const router = express.Router();
@@ -99,6 +100,11 @@ router.post('/requests/team-access', requestAccessLimiter, teamAccessEmailLimite
     const result = await signupFlowService.submitTeamAccess({ token, firstName, lastName, teamId, reason });
     res.json(result);
   } catch (error) {
+    if (error instanceof UserProvisioningService.UnsafeUsernameError) {
+      // A request-validation failure about the address the requester typed,
+      // not a server fault: no error log.
+      return res.status(400).json({ error: error.message });
+    }
     getLogger().error({ err: error }, 'Failed to submit team access request');
     if (error.message === 'Invalid or expired verification token') {
       return res.status(400).json({ error: error.message });

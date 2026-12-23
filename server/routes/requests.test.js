@@ -97,6 +97,15 @@ describe('POST /api/requests/:requestId/approve callsignSuffix handling (Require
     expect(res.body.error).toContain('J.Doe');
   });
 
+  it('responds 400 with the message when approveRequest throws UnsafeUsernameError (an address TAK Server cannot carry as a username)', async () => {
+    const { UnsafeUsernameError } = require('../services/UserProvisioningService');
+    mockApproveRequest.mockRejectedValue(new UnsafeUsernameError(['+']));
+    const res = await request(app)
+      .post('/api/requests/1/approve')
+      .send({});
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/"\+".*TAK Server/);
+  });
   it('responds 500 for a non-CallsignSuffixConflictError failure, unchanged from existing behavior', async () => {
     mockApproveRequest.mockRejectedValue(new Error('Request not found or already processed'));
 

@@ -465,6 +465,25 @@ describe('SignupFlowService.submitTeamAccess — token consumption', () => {
     expect(updateCall[0]).toContain('email_verified = true');
   });
 
+  it('refuses an address TAK Server cannot carry as a username, before the token is consumed', async () => {
+    jest.spyOn(require('../models/Team'), 'getAncestorChain')
+      .mockResolvedValueOnce([{ id: 1, parent_team_id: null, pseudonymous_usernames: false, depth: 0 }]);
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: 1, requester_email: 'name+tag@example.com', signup_code_used: '' }] })
+      .mockResolvedValueOnce({ rows: [{ id: 5 }] });
+
+    await expect(service.submitTeamAccess({
+      token: 'valid-token',
+      firstName: 'Jane',
+      lastName: 'Doe',
+      teamId: 5,
+      reason: 'Because reasons'
+    })).rejects.toThrow(/"\+".*TAK Server/);
+
+    // Token lookup and eligibility only: no UPDATE, so the request is not marked verified.
+    expect(pool.query).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects when token is invalid', async () => {
     pool.query.mockResolvedValueOnce({ rows: [] });
 

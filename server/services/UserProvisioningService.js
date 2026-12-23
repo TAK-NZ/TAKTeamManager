@@ -38,6 +38,7 @@ const ManagedIdentifierService = require('./ManagedIdentifierService');
 const { checkCallsignSuffixUniqueness } = require('./CallsignSuffixUniquenessService');
 const { IDENTIFIER_TYPE_MARKERS } = require('../utils/managedIdentifier');
 const { isValidCallsignPrefix } = require('../utils/callsignValidation');
+const { findLdapUnsafeCharacters, ldapUnsafeUsernameMessage } = require('../utils/ldapSafeUsername');
 // Authentik scaling (Phase 3): flip the per-user team-channel adds to a
 // group-authoritative reconcile_owned_group when the reconciler is enabled;
 // unchanged when off.
@@ -58,6 +59,20 @@ class CallsignSuffixRequiredError extends Error {
   }
 }
 
+/**
+ * Thrown when the username a new account would be created under (its email,
+ * outside a Pseudonymous_Organisation) contains a character that TAK Server
+ * cannot carry in an LDAP distinguished name -- see
+ * `server/utils/ldapSafeUsername.js` for why. A request-validation failure
+ * (400), raised before any Authentik user or Claim_Row exists.
+ */
+class UnsafeUsernameError extends Error {
+  constructor(characters) {
+    super(ldapUnsafeUsernameMessage(characters));
+    this.name = 'UnsafeUsernameError';
+    this.characters = characters;
+  }
+}
 /**
  * Requirement 13.3/13.4/13.5: resolves the Organisation at the root of
  * `teamId`'s Ancestor_Chain on the caller's transaction client.
@@ -563,6 +578,11 @@ class UserProvisioningService {
     } else {
       // requestedUsername verbatim (Criterion 6.8): each of the four
       // creation paths keeps its own current derivation exactly.
+      // A caller that creates no account passes `undefined` and is not checked.
+      const unsafeCharacters = findLdapUnsafeCharacters(requestedUsername);
+      if (unsafeCharacters.length > 0) {
+        throw new UnsafeUsernameError(unsafeCharacters);
+      }
       username = requestedUsername;
 
       // Callsign resolution exactly as `resolveCallsignSuffixForNewUser`
@@ -590,8 +610,33 @@ class UserProvisioningService {
       claimId
     };
   }
-}
 
+  /**
+   * Read-only pre-check of the username-safety rule `resolveNewUserIdentity`
+   * enforces, for callers that want to refuse earlier than account creation:
+   * the sign-up submit (so a requester learns about the address before an
+   * administrator is asked to approve it) and the bulk-import preview.
+   * Mints and claims nothing. A Pseudonymous_Organisation never uses the
+   * email as the username, so an address it would reject elsewhere is fine
+   * there.
+   *
+   * @param {number|string} teamId the team the account would join
+   * @param {string} email the address the account would be created under
+   * @throws {UnsafeUsernameError}
+   */
+  static async assertEmailUsableAsUsername(teamId, email) {
+    const unsafeCharacters = findLdapUnsafeCharacters(email);
+    if (unsafeCharacters.length === 0) {
+      return;
+    }
+    const ancestorChain = await Team.getAncestorChain(teamId);
+    if (ancestorChain[0]?.pseudonymous_usernames === true) {
+      return;
+    }
+    throw new UnsafeUsernameError(unsafeCharacters);
+  }
+}
 UserProvisioningService.CallsignSuffixRequiredError = CallsignSuffixRequiredError;
+UserProvisioningService.UnsafeUsernameError = UnsafeUsernameError;
 
 module.exports = UserProvisioningService;

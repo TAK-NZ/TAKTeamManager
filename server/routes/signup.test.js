@@ -153,6 +153,21 @@ describe('signup routes (Task 8.2)', () => {
       expect(res.body.requestId).toBe(1);
     });
 
+    it('returns 400 with the message when the address cannot be used as a TAK username', async () => {
+      const { UnsafeUsernameError } = require('../services/UserProvisioningService');
+      mockSubmitTeamAccess.mockRejectedValueOnce(new UnsafeUsernameError(['+']));
+      const res = await request(app)
+        .post('/api/requests/team-access')
+        .send({
+          token: 'valid-token',
+          firstName: 'Jane',
+          lastName: 'Doe',
+          teamId: 5,
+          reason: 'I need access to collaborate with the team'
+        });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/"\+".*TAK Server/);
+    });
     it('returns 400 for missing required fields', async () => {
       const res = await request(app)
         .post('/api/requests/team-access')
