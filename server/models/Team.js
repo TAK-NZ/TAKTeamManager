@@ -104,6 +104,27 @@ class ChannelTierAccessSubTeamError extends Error {
 }
 
 /**
+ * Thrown by `Team.update` BEFORE any UPDATE when a request would move a team
+ * to a parent that breaks the Team hierarchy rules: out of its Organisation
+ * (to another Organisation's tree, to the top level as a new Organisation, or
+ * an Organisation underneath another team), or underneath itself or one of
+ * its own Sub_Teams. A team may only move to another parent inside the same
+ * Organisation.
+ *
+ * Why Organisations are fixed: a Sub_Team's `color` and
+ * `callsign_name_format` are copied from its Organisation when it is created,
+ * its members' callsigns and channels carry the Organisation segment, and
+ * region channels, Organisation domains and sign-up codes are scoped to the
+ * Organisation. A move across Organisations would have to rewrite all of
+ * that. Create the team under the right Organisation instead.
+ */
+class TeamReparentNotAllowedError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'TeamReparentNotAllowedError';
+  }
+}
+/**
  * Data-corruption bugfix: thrown by `Team.addMember` when `userId`'s
  * EXISTING `team_memberships` row for `teamId` is an INHERITED one
  * (`inherited_from_team_id` NOT NULL). Thrown BEFORE any write is
@@ -1406,6 +1427,43 @@ class Team {
     }
   }
 
+  /**
+   * Validates a change of `parent_team_id` for `Team.update`: the destination
+   * must be another team inside the same Organisation and not the team itself
+   * or one of its own descendants. Throws `TeamReparentNotAllowedError`
+   * otherwise. A destination that does not exist is left to the foreign key.
+   *
+   * @param {number|string} teamId
+   * @param {number|string|null} currentParentId  the stored parent
+   * @param {number|string|null} newParentId  the requested parent
+   */
+  static async assertReparentWithinOrganisation(teamId, currentParentId, newParentId) {
+    if (newParentId === null) {
+      throw new TeamReparentNotAllowedError(
+        'A Sub-team cannot be turned into an Organisation. Create a new Organisation and create the team under it instead.'
+      );
+    }
+    if (currentParentId === null) {
+      throw new TeamReparentNotAllowedError(
+        'An Organisation cannot be moved underneath another team.'
+      );
+    }
+    const newChain = await this.getAncestorChain(newParentId);
+    if (newChain.length === 0) {
+      return;
+    }
+    if (newChain.some((ancestor) => String(ancestor.id) === String(teamId))) {
+      throw new TeamReparentNotAllowedError(
+        'A team cannot be moved underneath itself or one of its own Sub-teams.'
+      );
+    }
+    const currentChain = await this.getAncestorChain(teamId);
+    if (currentChain.length > 0 && String(currentChain[0].id) !== String(newChain[0].id)) {
+      throw new TeamReparentNotAllowedError(
+        'A team cannot be moved to a different Organisation. Create the team under the right Organisation instead.'
+      );
+    }
+  }
   static async update(teamId, updateData) {
     const { name, description, visibility, can_join, parent_team_id } = updateData;
     // A name TAK Server would misread (see TeamNameReservedTokenError), before anything else and outside the try/catch.
@@ -1693,17 +1751,31 @@ class Team {
     // constraint (`UNIQUE (name, parent_team_id)` with
     // `parent_team_id IS NULL`), which surfaces via the existing
     // `23505` handling.
+    // A re-parent may only move a team to another parent inside its own
+    // Organisation (see TeamReparentNotAllowedError). `reparenting` is true
+    // only for such a move; it drives the membership fix-up in the UPDATE
+    // transaction below.
+    let reparenting = false;
+    if (parent_team_id !== undefined) {
+      if (!existingTeam) {
+        existingTeam = await this.findById(teamId);
+      }
+      if (existingTeam) {
+        const currentParentId = existingTeam.parent_team_id ?? null;
+        const newParentId = parent_team_id ?? null;
+        if (String(currentParentId) !== String(newParentId)) {
+          await this.assertReparentWithinOrganisation(teamId, currentParentId, newParentId);
+          reparenting = true;
+        }
+      }
+    }
     if (name !== undefined || parent_team_id !== undefined) {
       if (!existingTeam) {
         existingTeam = await this.findById(teamId);
       }
       // The effective parent after this update: `parent_team_id` when
-      // supplied (including `null` for promote-to-root), else the team's
-      // current parent. Note `update`'s SQL sets `parent_team_id = $5`
-      // directly (not COALESCE), so an omitted `parent_team_id` in
-      // `updateData` means "keep current" only because the route always
-      // re-sends the current value; resolve against `existingTeam` here
-      // to be correct regardless of how the caller supplies it.
+      // supplied, else the team's current parent (the UPDATE below leaves
+      // the parent alone when none is supplied).
       const effectiveParentId = parent_team_id !== undefined
         ? parent_team_id
         : (existingTeam ? existingTeam.parent_team_id : null);
@@ -1731,12 +1803,32 @@ class Team {
       }
     }
 
+    let reparentClient = null;
     try {
-      const result = await pool.query(
-        'UPDATE teams SET name = COALESCE($1, name), description = COALESCE($2, description), visibility = COALESCE($3, visibility), can_join = COALESCE($4, can_join), parent_team_id = $5, callsign_name_format = COALESCE($6, callsign_name_format), color = COALESCE($8, color), callsign_level_selection = COALESCE($9, callsign_level_selection), pseudonymous_usernames = COALESCE($10, pseudonymous_usernames), callsign_prefix = COALESCE($11, callsign_prefix), response_channel_access = COALESCE($12, response_channel_access), coordination_channel_access = COALESCE($13, coordination_channel_access), country_code = COALESCE($14, country_code), callsign_team_hyphenated = COALESCE($15, callsign_team_hyphenated), signup_code_covers_sub_teams = COALESCE($16, signup_code_covers_sub_teams), updated_at = CURRENT_TIMESTAMP WHERE id = $7 RETURNING *',
-        [name, description, visibility, can_join, parent_team_id, callsign_name_format, teamId, color, callsign_level_selection, pseudonymous_usernames, callsign_prefix, response_channel_access, coordination_channel_access, country_code, callsign_team_hyphenated, signup_code_covers_sub_teams]
+      let oldAncestorIds = [];
+      // Required here, not at the top of the file: TeamMembershipService loads
+      // CallsignSuffixUniquenessService, which requires this module.
+      const TeamMembershipService = require('../services/TeamMembershipService');
+      if (reparenting) {
+        reparentClient = await pool.connect();
+        await reparentClient.query('BEGIN');
+        oldAncestorIds = await TeamMembershipService.getAncestorIds(teamId, reparentClient);
+      }
+      // An omitted `parent_team_id` leaves the parent as it is (the CASE
+      // below); only an explicit value, `null` included, is written.
+      const result = await (reparentClient || pool).query(
+        'UPDATE teams SET name = COALESCE($1, name), description = COALESCE($2, description), visibility = COALESCE($3, visibility), can_join = COALESCE($4, can_join), parent_team_id = CASE WHEN $17::boolean THEN $5::integer ELSE parent_team_id END, callsign_name_format = COALESCE($6, callsign_name_format), color = COALESCE($8, color), callsign_level_selection = COALESCE($9, callsign_level_selection), pseudonymous_usernames = COALESCE($10, pseudonymous_usernames), callsign_prefix = COALESCE($11, callsign_prefix), response_channel_access = COALESCE($12, response_channel_access), coordination_channel_access = COALESCE($13, coordination_channel_access), country_code = COALESCE($14, country_code), callsign_team_hyphenated = COALESCE($15, callsign_team_hyphenated), signup_code_covers_sub_teams = COALESCE($16, signup_code_covers_sub_teams), updated_at = CURRENT_TIMESTAMP WHERE id = $7 RETURNING *',
+        [name, description, visibility, can_join, parent_team_id, callsign_name_format, teamId, color, callsign_level_selection, pseudonymous_usernames, callsign_prefix, response_channel_access, coordination_channel_access, country_code, callsign_team_hyphenated, signup_code_covers_sub_teams, parent_team_id !== undefined]
       );
       const updatedTeam = result.rows[0];
+      if (reparentClient) {
+        if (updatedTeam) {
+          await TeamMembershipService.syncInheritedMembershipsAfterReparent(teamId, oldAncestorIds, null, reparentClient);
+        }
+        await reparentClient.query('COMMIT');
+        reparentClient.release();
+        reparentClient = null;
+      }
 
       // Bugfix (Requirement 3.2/3.3): a Sub_Team's `color`/
       // `callsign_name_format` is only ever COPIED from its
@@ -1840,6 +1932,14 @@ class Team {
 
       return updatedTeam;
     } catch (error) {
+      if (reparentClient) {
+        try {
+          await reparentClient.query('ROLLBACK');
+        } catch (rollbackError) {
+          logger.error({ err: rollbackError, teamId }, 'Error rolling back re-parent');
+        }
+        reparentClient.release();
+      }
       // Bugfix (callsign-handling): `idx_teams_callsign_prefix` is UNIQUE
       // over non-null `callsign_prefix` values among ORGANISATIONS ONLY
       // (see `1789400000000_scope-callsign-prefix-uniqueness-to-organisations.cjs`).
@@ -2747,5 +2847,6 @@ Team.CountryCodeInvalidError = CountryCodeInvalidError;
 Team.OrganisationCountryCodeImmutableError = OrganisationCountryCodeImmutableError;
 Team.ChannelTierAccessSubTeamError = ChannelTierAccessSubTeamError;
 Team.InheritedMembershipPromotionError = InheritedMembershipPromotionError;
+Team.TeamReparentNotAllowedError = TeamReparentNotAllowedError;
 
 module.exports = Team;

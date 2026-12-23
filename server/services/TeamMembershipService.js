@@ -384,6 +384,138 @@ class TeamMembershipService {
 
     return { bulkOperationId: bulkOpId, usersQueued: userIds.length };
   }
+
+  /**
+   * Ids of every ancestor of `teamId` (its parent, grandparent, ... up to the
+   * Organisation), NOT including `teamId` itself. Read on the caller's
+   * transactional `client` so a re-parent can capture the chain BEFORE its
+   * UPDATE of `parent_team_id` and compare it with the chain after.
+   *
+   * @param {number|string} teamId
+   * @param {import('pg').PoolClient} client
+   * @returns {Promise<number[]>}
+   */
+  static async getAncestorIds(teamId, client) {
+    const result = await client.query(`
+      WITH RECURSIVE ancestors AS (
+        SELECT parent_team_id AS id FROM teams WHERE id = $1 AND parent_team_id IS NOT NULL
+        UNION ALL
+        SELECT t.parent_team_id FROM teams t JOIN ancestors a ON t.id = a.id WHERE t.parent_team_id IS NOT NULL
+      )
+      SELECT id FROM ancestors
+    `, [teamId]);
+    return result.rows.map((row) => row.id);
+  }
+
+  /**
+   * Brings the inherited membership of a re-parented team's subtree in line
+   * with its new ancestors. Call it on the transaction that changed
+   * `teams.parent_team_id`, after that UPDATE, with the ancestor ids captured
+   * by `getAncestorIds` BEFORE it.
+   *
+   * Every member whose DIRECT membership sits in the moved subtree holds an
+   * `inherited` team_memberships row (and a primary-channel
+   * channel_memberships row) in each ancestor of the moved team. After a move
+   * the ancestors that are no longer ancestors lose those rows, and the new
+   * ancestors gain them, so the old parent's Members tab and channel stop
+   * listing the moved members and the new parent's start. Ancestors the old
+   * and new chain share (always at least the Organisation, since a move never
+   * crosses Organisations) are untouched. Ancestors that stay inside the moved
+   * subtree are untouched too.
+   *
+   * Authentik: with the group reconciler enabled, one reconcile_owned_group
+   * per affected team channel; otherwise a per-user remove/add, the same split
+   * `addUserToTeam` and `removeUserFromTeam` use.
+   *
+   * @param {number|string} teamId  the team whose `parent_team_id` changed
+   * @param {number[]} oldAncestorIds  `getAncestorIds(teamId)` from before the UPDATE
+   * @param {number|null} [createdBy]
+   * @param {import('pg').PoolClient} client  the open transaction
+   * @returns {Promise<{ removedFrom: number[], addedTo: number[], usersAffected: number }>}
+   */
+  static async syncInheritedMembershipsAfterReparent(teamId, oldAncestorIds, createdBy, client) {
+    const newAncestorIds = await TeamMembershipService.getAncestorIds(teamId, client);
+    const oldSet = new Set(oldAncestorIds);
+    const newSet = new Set(newAncestorIds);
+    const removedFrom = oldAncestorIds.filter((id) => !newSet.has(id));
+    const addedTo = newAncestorIds.filter((id) => !oldSet.has(id));
+    if (removedFrom.length === 0 && addedTo.length === 0) {
+      return { removedFrom, addedTo, usersAffected: 0 };
+    }
+
+    // Members whose direct membership is in the moved subtree. A user has at
+    // most one direct row, so each is listed once.
+    const directMembers = `
+      WITH RECURSIVE subtree AS (
+        SELECT id FROM teams WHERE id = $1
+        UNION ALL
+        SELECT t.id FROM teams t JOIN subtree s ON t.parent_team_id = s.id
+      ),
+      direct_members AS (
+        SELECT tm.user_id, tm.team_id
+        FROM team_memberships tm
+        JOIN subtree s ON tm.team_id = s.id
+        WHERE tm.inherited_from_team_id IS NULL
+      )`;
+    const removedUserIds = new Set();
+    const addedUserIds = new Set();
+
+    if (removedFrom.length > 0) {
+      const deleted = await client.query(`${directMembers}
+        DELETE FROM team_memberships tm
+        WHERE tm.team_id = ANY($2::int[])
+          AND tm.inherited_from_team_id IS NOT NULL
+          AND tm.user_id IN (SELECT user_id FROM direct_members)
+        RETURNING tm.user_id`, [teamId, removedFrom]);
+      deleted.rows.forEach((row) => removedUserIds.add(row.user_id));
+      await client.query(`${directMembers}
+        DELETE FROM channel_memberships cm
+        USING channels c
+        WHERE cm.channel_id = c.id AND c.is_primary = true AND c.team_id = ANY($2::int[])
+          AND cm.user_id IN (SELECT user_id FROM direct_members)`, [teamId, removedFrom]);
+    }
+    if (addedTo.length > 0) {
+      const inserted = await client.query(`${directMembers}
+        INSERT INTO team_memberships (team_id, user_id, role, inherited_from_team_id)
+        SELECT a.team_id, dm.user_id, 'inherited', dm.team_id
+        FROM direct_members dm CROSS JOIN unnest($2::int[]) AS a(team_id)
+        ON CONFLICT (user_id, team_id) DO NOTHING
+        RETURNING user_id`, [teamId, addedTo]);
+      inserted.rows.forEach((row) => addedUserIds.add(row.user_id));
+      await client.query(`${directMembers}
+        INSERT INTO channel_memberships (channel_id, user_id, permission)
+        SELECT c.id, dm.user_id, 'read_write'
+        FROM direct_members dm
+        JOIN channels c ON c.is_primary = true AND c.team_id = ANY($2::int[])
+        ON CONFLICT DO NOTHING`, [teamId, addedTo]);
+    }
+
+    const channelsResult = await client.query(
+      'SELECT id, team_id, authentik_group_id FROM channels WHERE is_primary = true AND team_id = ANY($1::int[])',
+      [[...removedFrom, ...addedTo]]
+    );
+    if (isBulkGroupReconcileEnabled()) {
+      // Enqueued whether or not the group exists yet: the reconcile handler
+      // defers a channel whose Authentik group is not created.
+      for (const channel of channelsResult.rows) {
+        await enqueueTeamChannelReconcile(channel.id, createdBy, client);
+      }
+    } else {
+      for (const channel of channelsResult.rows) {
+        if (!channel.authentik_group_id) continue;
+        const isOld = removedFrom.includes(channel.team_id);
+        for (const userId of (isOld ? removedUserIds : addedUserIds)) {
+          await EventPublisher.publishOperation(
+            isOld ? 'remove_user_from_group' : 'add_user_to_group',
+            { target_user_id: userId, target_group_id: channel.authentik_group_id },
+            createdBy,
+            client
+          );
+        }
+      }
+    }
+    return { removedFrom, addedTo, usersAffected: new Set([...removedUserIds, ...addedUserIds]).size };
+  }
 }
 
 module.exports = TeamMembershipService;

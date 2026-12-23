@@ -504,11 +504,16 @@ router.put('/:teamId', authenticateToken, authorize, [
     // Callsign_Level_Selection or Callsign_Name_Format change already
     // does.
     const UserAttributesService = require('../services/userAttributes');
+    // A move to another parent inside the Organisation changes the team
+    // chain every member's callsign is built from, so it is a trigger too.
+    const parentChanged = parentTeamId !== undefined &&
+      String(parentTeamId ?? null) !== String(team.parent_team_id ?? null);
     if (
       callsignNameFormat !== undefined ||
       callsignLevelSelection !== undefined ||
       callsignPrefix !== undefined ||
-      callsignTeamHyphenated !== undefined
+      callsignTeamHyphenated !== undefined ||
+      parentChanged
     ) {
       await UserAttributesService.updateTeamUserAttributes(req.params.teamId);
     }
@@ -571,6 +576,12 @@ router.put('/:teamId', authenticateToken, authorize, [
       error instanceof Team.TeamNameConflictError ||
       error instanceof Team.TeamNameReservedTokenError
     ) {
+      return res.status(400).json({ error: error.message });
+    }
+    // Team.update throws this BEFORE any UPDATE when the requested parent is
+    // outside the team's Organisation, or is the team itself or one of its
+    // own Sub_Teams.
+    if (error instanceof Team.TeamReparentNotAllowedError) {
       return res.status(400).json({ error: error.message });
     }
     // Foreign_Partner country prefix: Team.update throws these BEFORE any
