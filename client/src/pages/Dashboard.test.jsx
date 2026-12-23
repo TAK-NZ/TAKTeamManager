@@ -2467,3 +2467,106 @@ describe('Dashboard TAK Profile "My Country" row (Foreign_Partner Organisation c
     expect(row.querySelector('dd').textContent.trim()).toBe('Australia (AUS)')
   })
 })
+
+describe('Dashboard "install the Data Sync plugin" hint for ATAK users', () => {
+  let container
+  let root
+  const KEY = `ttm.dataSyncHint.dismissed.${USER.id}`
+  beforeEach(() => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    vi.clearAllMocks()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.clear()
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    usersAPI.getMe.mockResolvedValue({ data: { user: { ...USER, groups: [] }, teams: [] } })
+    channelsAPI.getDescriptions.mockResolvedValue({ data: { channels: [] } })
+    requestsAPI.getPending.mockResolvedValue({ data: { requests: [] } })
+    configAPI.getColorMappings.mockResolvedValue({ data: { colorMappings: {}, roleDescriptions: {} } })
+    configAPI.getPublic.mockResolvedValue({ data: {} })
+    deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices: [SEEN_DEVICE] })
+  })
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root.unmount()
+      })
+      root = null
+    }
+    container.remove()
+    localStorage.clear()
+    vi.restoreAllMocks()
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  })
+  const mount = async () => {
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <Dashboard user={USER} />
+        </MemoryRouter>
+      )
+    })
+  }
+  const hint = () =>
+    Array.from(container.querySelectorAll('[role="note"]')).find((n) => n.textContent.includes('Data Sync plugin'))
+  it('shows the hint, with the plugin icon and the three steps, to a user with an ATAK device', async () => {
+    await mount()
+    expect(hint(), 'no Data Sync hint for a user with an ATAK device').toBeDefined()
+    expect(hint().textContent).toContain('Tools')
+    expect(hint().textContent).toContain('Sync Now')
+    expect(hint().textContent).toContain('Install')
+    expect(hint().querySelector('img').getAttribute('src')).toBe('/assets/data-sync.png')
+    // It sits inside the My Devices card, not at page level.
+    const card = Array.from(container.querySelectorAll('.card')).find(
+      (c) => c.querySelector('h2')?.textContent === 'My Devices'
+    )
+    expect(card.contains(hint())).toBe(true)
+  })
+  it('is not a pending task: the task banner and count are unchanged', async () => {
+    await mount()
+    expect(container.textContent).not.toContain('pending task')
+  })
+  it.each([
+    ['only a CloudTAK session', [{ ...SEEN_DEVICE, clientUid: 'a@b.test (Web)', clientType: 'cloudtak' }]],
+    ['only an iOS device', [{ ...SEEN_DEVICE, clientUid: 'CE17C84D-9700-4080-BA5A-44AF51809453', clientType: 'ios' }]],
+    ['only a revoked ATAK device', [{ ...SEEN_DEVICE, revoked: true }]],
+    ['no devices', []]
+  ])('shows no hint for %s', async (_label, devices) => {
+    deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true, devices })
+    await mount()
+    expect(hint()).toBeUndefined()
+  })
+  it('shows no hint when device management is off (the card is not drawn)', async () => {
+    deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: false, devices: [] })
+    await mount()
+    expect(hint()).toBeUndefined()
+  })
+  it('Hide removes the hint and remembers the choice for this user', async () => {
+    await mount()
+    const hide = hint().querySelector('button[aria-label="Hide the Data Sync hint"]')
+    expect(hide).not.toBeNull()
+    await act(async () => {
+      hide.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(hint()).toBeUndefined()
+    expect(localStorage.getItem(KEY)).toBe('1')
+  })
+  it('stays hidden on the next visit once dismissed, and a different user still sees it', async () => {
+    localStorage.setItem(KEY, '1')
+    await mount()
+    expect(hint()).toBeUndefined()
+    await act(async () => {
+      root.unmount()
+    })
+    root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <Dashboard user={{ ...USER, id: 8, username: 'grace' }} />
+        </MemoryRouter>
+      )
+    })
+    expect(hint()).toBeDefined()
+  })
+})

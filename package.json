@@ -1,6 +1,6 @@
 {
   "name": "tak-team-manager",
-  "version": "2026.12.6",
+  "version": "2026.12.7",
   "description": "Manage TAK teams, users, and channels via Authentik",
   "main": "server/index.js",
   "scripts": {
@@ -47,7 +47,7 @@
     "pg": "^8.11.3",
     "pino": "10.3.1",
     "qrcode": "^1.5.4",
-    "sanitize-html": "2.18.1"
+    "sanitize-html": "2.19.0"
   },
   "overrides": {
     "qs": "6.17.1",

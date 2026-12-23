@@ -780,7 +780,8 @@ describe('EnrollmentView (mounted)', () => {
     expect(container.querySelector('a[href^="tak://"]')).toBeNull()
     expect(container.innerHTML).not.toContain('tak://com.atakmap.app')
 
-    expect(container.querySelectorAll('img').length).toBe(1)
+    // QR codes only: the Data Sync note beside the ATAK QR code has its own (decorative) icon image.
+    expect(container.querySelectorAll('img[alt$="QR code"]').length).toBe(1)
     expect(container.querySelector('img[alt="ATAK enrollment QR code"]')).not.toBeNull()
 
     // There is no iTAK tab, so no iTAK QR code renders anywhere.
@@ -865,6 +866,25 @@ describe('EnrollmentView (mounted)', () => {
       expect(tabPane().textContent).not.toContain('open your camera app')
     })
 
+    it('tells an ATAK user to install the Data Sync plugin after enrolling, on the ATAK tab only', async () => {
+      const enrollment = buildEnrollmentFixture()
+      enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })
+      await mount()
+      await flush()
+      await act(async () => {
+        findGenerateButton().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      await flush()
+      const note = tabPane().querySelector('[role="note"]')
+      expect(note, 'the ATAK tab has no Data Sync note').not.toBeNull()
+      expect(note.textContent).toContain('After you enroll')
+      expect(note.textContent).toContain('Data Sync')
+      expect(note.querySelector('img').getAttribute('src')).toBe('/assets/data-sync.png')
+      await act(async () => {
+        findTab('TAK Aware').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      expect(tabPane().textContent).not.toContain('Data Sync')
+    })
     it('links the word "installed" to /downloads on the ATAK and TAK Aware tabs', async () => {
       const enrollment = buildEnrollmentFixture()
       enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment } })

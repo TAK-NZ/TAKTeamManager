@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircleIcon, CheckIcon, ClipboardDocumentIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { enrollmentAPI, configAPI } from '../services/api'
+import { DataSyncEnrollNote } from '../components/DataSyncHint'
 import { AndroidPlatformLogo, ApplePlatformLogo, WindowsPlatformLogo, LinuxPlatformLogo } from '../components/PlatformLogos'
 import EnrollmentCountdown from '../components/EnrollmentCountdown'
 import FormattedDate, { DATE_PRECISION } from '../components/FormattedDate'
@@ -925,6 +926,9 @@ export default function EnrollmentView({
                         alt="ATAK enrollment QR code"
                         className="mx-auto w-full max-w-[240px] border border-gray-200 dark:border-gray-700 rounded-lg"
                       />
+                      {/* Enrollment does not install plugins: Data Sync is a manual first install from ATAK's own
+                          plugin list (the update server is already set on an enrolled device). */}
+                      <DataSyncEnrollNote />
                     </div>
                   </TabPanel>
 
