@@ -7,10 +7,11 @@ name: Test CDK code
 # application (server + client) test suites and dependency audit; this workflow
 # is only the `cdk/` infrastructure code.
 #
-# Does not run for draft pull requests.
+# Does not run for draft pull requests. It runs when a draft is marked ready for review.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
   workflow_call:
