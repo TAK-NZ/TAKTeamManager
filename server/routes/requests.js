@@ -7,6 +7,7 @@ const Team = require('../models/Team');
 const RequestApprovalService = require('../services/RequestApprovalService');
 const CallsignService = require('../services/CallsignService');
 const { CallsignSuffixConflictError } = require('../services/CallsignSuffixUniquenessService');
+const { UnsafeUsernameError } = require('../services/UserProvisioningService');
 const {
   StaleTransferRequestError,
   CrossOrganisationTransferError
@@ -322,7 +323,7 @@ router.post('/:requestId/approve', authenticateToken, authorize, [
     // means nothing was committed -- surface the conflicting value to the
     // reviewer with a 400 so the Client can prompt for a different value,
     // rather than the generic 500 used for every other approval failure.
-    if (error instanceof CallsignSuffixConflictError) {
+    if (error instanceof CallsignSuffixConflictError || error instanceof UnsafeUsernameError) {
       return res.status(400).json({ error: error.message });
     }
     // Requirement 11.1: the Transferred_User moved between the

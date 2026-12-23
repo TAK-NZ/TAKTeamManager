@@ -999,6 +999,19 @@ class BulkImportService {
         }
       }
 
+      // The same username-safety rule the commit path enforces through
+      // `resolveNewUserIdentity`, so the preview does not show a row as `new`
+      // that the import will then fail. Checked against the row's own email
+      // (a Pseudonymous_Organisation is exempt).
+      try {
+        await UserProvisioningService.assertEmailUsableAsUsername(teamId, base.email);
+      } catch (error) {
+        if (error instanceof UserProvisioningService.UnsafeUsernameError) {
+          classified.push({ ...base, teamId, status: 'invalid', reason: error.message });
+          continue;
+        }
+        throw error;
+      }
       classified.push({
         ...base,
         teamId,

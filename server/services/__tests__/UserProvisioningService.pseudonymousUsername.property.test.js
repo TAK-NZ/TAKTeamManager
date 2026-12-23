@@ -79,6 +79,7 @@ const {
 } = require('../../utils/managedIdentifier');
 const { MAX_TEAM_DEPTH } = require('../../config/constants');
 const { AMBIGUITY_FREE_ALPHABET } = require('../../utils/identifierAlphabet');
+const { findLdapUnsafeCharacters } = require('../../utils/ldapSafeUsername');
 
 // A fixed, always-non-blank Callsign_Suffix. Callsign_Default_Suppression
 // (Property 8) is a different property; keeping this fixed and non-blank
@@ -251,7 +252,11 @@ const scenarioArb = fc
   .record({
     firstName: fc.string({ maxLength: 15 }),
     lastName: fc.string({ maxLength: 15 }),
-    requestedUsername: fc.string({ maxLength: 20 }),
+    // Only LDAP-safe values: a policy-disabled Organisation returns the
+    // requested username verbatim (Assertion 3), and now refuses one TAK
+    // Server cannot carry in a DN (see `ldapSafeUsername.js`); that refusal
+    // is covered by `UserProvisioningService.test.js`.
+    requestedUsername: fc.string({ maxLength: 20 }).filter((u) => findLdapUnsafeCharacters(u).length === 0),
     emailScenario: emailScenarioArb,
     chain: chainArb,
     claimRowId: fc.integer({ min: 1, max: 999999 })

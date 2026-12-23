@@ -530,6 +530,18 @@ describe('POST /api/users/create-and-add callsign_suffix resolution (task 22.2)'
     expect(pool.connect).not.toHaveBeenCalled();
   });
 
+  it('returns 400 naming the character for an email TAK Server cannot carry as a username, never calling Authentik', async () => {
+    UserProvisioningService.resolveNewUserIdentity.mockRejectedValue(
+      new UserProvisioningService.UnsafeUsernameError(['+'])
+    );
+    global.fetch = jest.fn();
+    const res = await request(app).post('/api/users/create-and-add').send({ ...VALID_BODY, email: 'name+tag@example.com' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/"\+"/);
+    expect(res.body.error).toMatch(/TAK Server/);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
   it('returns 400 naming the conflicting value on a uniqueness collision, never calling Authentik', async () => {
     const { CallsignSuffixConflictError } = jest.requireActual('../services/CallsignSuffixUniquenessService');
     UserProvisioningService.resolveNewUserIdentity.mockRejectedValue(

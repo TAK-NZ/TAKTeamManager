@@ -201,24 +201,27 @@ describe('GET /health/ready (Requirements 14.3, 14.4)', () => {
   });
 
   it('runs the DB and Authentik checks concurrently rather than sequentially', async () => {
-    pool.query.mockImplementation(
-      () => new Promise((resolve) => setTimeout(() => resolve({ rows: [{ '?column?': 1 }] }), 200))
-    );
-    axios.get.mockImplementation(
-      () => new Promise((resolve) => setTimeout(() => resolve({ data: { results: [] } }), 200))
-    );
-
-    const start = Date.now();
+    // Count how many checks are in flight at once instead of timing the
+    // request: a wall-clock bound ("under 400 ms") failed on slow CI runners
+    // (423 ms) even though the checks overlapped. Run one after the other,
+    // the two checks can never be in flight together.
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const slowCheck = (result) => () => new Promise((resolve) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      setTimeout(() => {
+        inFlight -= 1;
+        resolve(result);
+      }, 50);
+    });
+    pool.query.mockImplementation(slowCheck({ rows: [{ '?column?': 1 }] }));
+    axios.get.mockImplementation(slowCheck({ data: { results: [] } }));
     const res = await request(app).get('/health/ready');
-    const elapsedMs = Date.now() - start;
-
     expect(res.status).toBe(200);
-    // If the checks ran sequentially this would take >= 400ms; concurrent
-    // execution should complete in roughly one check's duration.
-    expect(elapsedMs).toBeLessThan(400);
+    expect(maxInFlight).toBe(2);
   });
 });
-
 describe('GET /health/live (Requirement 14.5)', () => {
   let app;
 

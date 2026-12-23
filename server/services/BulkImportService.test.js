@@ -38,12 +38,22 @@ jest.mock('./UserProvisioningService', () => {
       this.name = 'CallsignSuffixRequiredError';
     }
   }
+  class UnsafeUsernameError extends Error {
+    constructor(characters) {
+      super(`This email address contains "${characters.join('')}", which TAK Server cannot handle in a username`);
+      this.name = 'UnsafeUsernameError';
+      this.characters = characters;
+    }
+  }
   return {
     createAndAddUser: jest.fn(),
     // takserver-enrollment Requirements 6.3, 6.6, 6.8 (task 5.3):
     // replaces the removed `resolveCallsignSuffixForNewUser`.
     resolveNewUserIdentity: jest.fn(),
-    CallsignSuffixRequiredError
+    // The preview's read-only username-safety check; passes by default.
+    assertEmailUsableAsUsername: jest.fn().mockResolvedValue(undefined),
+    CallsignSuffixRequiredError,
+    UnsafeUsernameError
   };
 });
 jest.mock('./EventPublisher', () => ({
@@ -2423,6 +2433,26 @@ describe('BulkImportService.importUserRow identity resolution (takserver-enrollm
     );
   });
 
+  it('records an UnsafeUsernameError as that row\'s own failure, with its message, without calling Authentik for that row', async () => {
+    const csv = csvFromRows([
+      { email: 'name+tag@example.com', firstName: 'Alice', lastName: 'Smith', teamId: '5' },
+      { email: 'bob@example.com', firstName: 'Bob', lastName: 'Jones', teamId: '5' }
+    ]);
+    UserProvisioningService.resolveNewUserIdentity
+      .mockRejectedValueOnce(new UserProvisioningService.UnsafeUsernameError(['+']))
+      .mockResolvedValueOnce({ username: 'bob', callsignSuffix: 'B.Jones', pseudonymous: false, claimId: null });
+    const importingUser = { userId: 1, is_global_manager: true };
+
+    const summary = await BulkImportService.importUsers(csv, importingUser);
+
+    expect(summary.successCount).toBe(1);
+    expect(summary.results[0].success).toBe(false);
+    expect(summary.results[0].error).toMatch(/TAK Server/);
+    expect(authentikService.createUser).toHaveBeenCalledTimes(1);
+    expect(authentikService.createUser).not.toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'name+tag@example.com' })
+    );
+  });
   it('records an OrganisationPrefixMissingError as that row\'s own failure, continuing the rest of the batch, without calling Authentik for that row', async () => {
     const { OrganisationPrefixMissingError } = jest.requireActual('./ManagedIdentifierService');
     const csv = csvFromRows([
@@ -2720,6 +2750,24 @@ describe('BulkImportService.previewUsers', () => {
     expect(pool.connect).not.toHaveBeenCalled();
   });
 
+  it('classifies a row whose email TAK Server cannot carry as a username as invalid, with the reason', async () => {
+    UserProvisioningService.assertEmailUsableAsUsername.mockImplementation(async (teamId, email) => {
+      if (email.includes('+')) throw new UserProvisioningService.UnsafeUsernameError(['+']);
+    });
+    const csv = csvFromRows([
+      { email: 'name+tag@example.com', firstName: 'Alice', lastName: 'Smith', teamId: '5' },
+      { email: 'bob@example.com', firstName: 'Bob', lastName: 'Jones', teamId: '5' }
+    ]);
+    const importingUser = { userId: 1, is_global_manager: true };
+
+    const { rows } = await BulkImportService.previewUsers(csv, importingUser);
+
+    expect(rows[0].status).toBe('invalid');
+    expect(rows[0].reason).toMatch(/TAK Server/);
+    expect(rows[1].status).toBe('new');
+    expect(UserProvisioningService.assertEmailUsableAsUsername).toHaveBeenCalledWith(5, 'name+tag@example.com');
+    UserProvisioningService.assertEmailUsableAsUsername.mockResolvedValue(undefined);
+  });
   it('classifies a row missing a required field as invalid, without querying the DB for duplicates', async () => {
     const csv = csvFromRows([
       { email: '', firstName: 'Alice', lastName: 'Smith', teamId: '5' }

@@ -3,6 +3,7 @@ const pool = require('../config/database');
 const EmailService = require('./EmailService');
 const SignupCodeService = require('./SignupCodeService');
 const { ORGANISATION_JOIN, buildEligibilityConditions } = require('./signupEligibility');
+const UserProvisioningService = require('./UserProvisioningService');
 const logger = require('../config/logger').createLogger('SignupFlowService');
 
 const emailService = new EmailService();
@@ -394,6 +395,13 @@ class SignupFlowService {
     if (eligibilityResult.rows.length === 0) {
       throw new Error('Selected team is not available');
     }
+
+    // 2b. Refuse an address TAK Server cannot carry as a username (for example
+    // one containing "+"), now that the team and so the Organisation are known.
+    // The check looks only at the submitted address, so it reveals nothing
+    // about whether an account exists. It throws before the token is consumed,
+    // so the requester can start again with another address.
+    await UserProvisioningService.assertEmailUsableAsUsername(teamId, email);
 
     // 3. Update the access_request row: set name, team, reason, mark email verified (consuming the token)
     await pool.query(

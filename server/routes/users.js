@@ -1046,6 +1046,7 @@ router.post('/create-and-add', authenticateToken, authorize, [
   } catch (resolutionError) {
     if (
       resolutionError instanceof UserProvisioningService.CallsignSuffixRequiredError ||
+      resolutionError instanceof UserProvisioningService.UnsafeUsernameError ||
       resolutionError instanceof CallsignSuffixConflictError ||
       resolutionError instanceof ManagedIdentifierService.OrganisationPrefixMissingError
     ) {

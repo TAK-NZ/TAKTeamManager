@@ -812,3 +812,110 @@ describe('UserProvisioningService.createAndAddUser provenance', () => {
     }
   );
 });
+
+/**
+ * A non-pseudonymous username is the account's email, and TAK Server cannot
+ * carry some characters (notably "+") in an LDAP distinguished name, so such
+ * an address is refused before any Authentik user or Claim_Row exists.
+ */
+describe('UserProvisioningService username safety', () => {
+  const fakeClient = {};
+  const plainOrg = { id: 1, parent_team_id: null, callsign_name_format: 'full_name', pseudonymous_usernames: false, depth: 0 };
+  const pseudonymousOrg = { ...plainOrg, callsign_prefix: 'AUK', pseudonymous_usernames: true };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  describe('resolveNewUserIdentity', () => {
+    it('rejects a plus-tagged address with an UnsafeUsernameError naming the character', async () => {
+      Team.getAncestorChain.mockResolvedValueOnce([plainOrg]);
+
+      const attempt = UserProvisioningService.resolveNewUserIdentity(fakeClient, {
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'name+tag@example.com',
+        teamId: 1,
+        requestedUsername: 'name+tag@example.com',
+        requestedCallsignSuffix: 'JD'
+      });
+
+      await expect(attempt).rejects.toBeInstanceOf(UserProvisioningService.UnsafeUsernameError);
+      await expect(attempt).rejects.toMatchObject({ characters: ['+'], message: expect.stringContaining('"+"') });
+    });
+
+    it('rejects before it computes or checks a callsign suffix', async () => {
+      Team.getAncestorChain.mockResolvedValueOnce([plainOrg]);
+
+      await expect(
+        UserProvisioningService.resolveNewUserIdentity(fakeClient, {
+          firstName: 'John',
+          lastName: 'Doe',
+          email: 'a=b@example.com',
+          teamId: 1,
+          requestedUsername: 'a=b@example.com',
+          requestedCallsignSuffix: undefined
+        })
+      ).rejects.toThrow(UserProvisioningService.UnsafeUsernameError);
+
+      expect(CallsignService.computeDefaultCallsignSuffix).not.toHaveBeenCalled();
+      expect(Team.getFullMemberList).not.toHaveBeenCalled();
+    });
+
+    it('does not check a caller that creates no account (requestedUsername undefined)', async () => {
+      Team.getAncestorChain.mockResolvedValueOnce([plainOrg]);
+      CallsignService.computeDefaultCallsignSuffix.mockReturnValueOnce('John Doe');
+      Team.getFullMemberList.mockResolvedValueOnce([]);
+
+      const result = await UserProvisioningService.resolveNewUserIdentity(fakeClient, {
+        firstName: 'John',
+        lastName: 'Doe',
+        email: undefined,
+        teamId: 1,
+        requestedUsername: undefined,
+        requestedCallsignSuffix: undefined
+      });
+
+      expect(result.callsignSuffix).toBe('John Doe');
+    });
+
+    it('accepts a plus-tagged address under a Pseudonymous_Organisation, which never uses the email as the username', async () => {
+      Team.getAncestorChain.mockResolvedValueOnce([pseudonymousOrg]);
+      pool.query.mockResolvedValue({ rows: [{ id: 501 }] });
+      Team.getFullMemberList.mockResolvedValueOnce([]);
+
+      const result = await UserProvisioningService.resolveNewUserIdentity(fakeClient, {
+        firstName: 'John',
+        lastName: 'Doe',
+        email: 'name+tag@example.com',
+        teamId: 1,
+        requestedUsername: 'name+tag@example.com',
+        requestedCallsignSuffix: 'JD'
+      });
+
+      expect(result.pseudonymous).toBe(true);
+      expect(result.username).not.toContain('+');
+    });
+  });
+
+  describe('assertEmailUsableAsUsername', () => {
+    it('passes a safe address without reading the team', async () => {
+      await expect(UserProvisioningService.assertEmailUsableAsUsername(1, 'john.doe@example.com')).resolves.toBeUndefined();
+      expect(Team.getAncestorChain).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unsafe address for an ordinary Organisation', async () => {
+      Team.getAncestorChain.mockResolvedValueOnce([plainOrg, { id: 7, parent_team_id: 1, depth: 1 }]);
+
+      await expect(UserProvisioningService.assertEmailUsableAsUsername(7, 'name+tag@example.com'))
+        .rejects.toThrow(UserProvisioningService.UnsafeUsernameError);
+      expect(Team.getAncestorChain).toHaveBeenCalledWith(7);
+    });
+
+    it('passes an unsafe address for a Pseudonymous_Organisation', async () => {
+      Team.getAncestorChain.mockResolvedValueOnce([pseudonymousOrg]);
+
+      await expect(UserProvisioningService.assertEmailUsableAsUsername(1, 'name+tag@example.com')).resolves.toBeUndefined();
+    });
+  });
+});
