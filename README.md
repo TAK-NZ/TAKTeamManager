@@ -47,6 +47,8 @@ npm run deploy:dev
 npm run deploy:prod
 ```
 
+After the first deploy, add the first Global Manager to the `TakTeamManager_Admin` group in Authentik, or nobody can create Organisations. See [After the First Deploy](docs/DEPLOYMENT_GUIDE.md#after-the-first-deploy-the-first-global-manager).
+
 For running the application locally without AWS, see the [Deployment Guide](docs/DEPLOYMENT_GUIDE.md#local-development).
 
 ## Application Resources
