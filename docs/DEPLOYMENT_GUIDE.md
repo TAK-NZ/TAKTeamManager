@@ -49,6 +49,15 @@ The CDK expects the object named `tak-team-manager-config.env`. Edit it later by
 
 ---
 
+## **👤 After the First Deploy: the First Global Manager**
+
+Team Manager treats the members of the Authentik group named by `ADMIN_GROUP_NAME` (default `TakTeamManager_Admin`) as Global Managers. Until someone is in that group, nobody can create or manage Organisations.
+
+- **Group:** auth-infra's `tak-teammanager-setup.yaml` blueprint creates an empty `TakTeamManager_Admin` group (not superuser, no parent, no roles). Authentik applies it on its hourly discovery run, so on a brand-new AuthInfra stack it can take up to an hour to appear. If the stack runs an older auth-infra without it, or `ADMIN_GROUP_NAME` is set to another name, create the group by hand in the Authentik admin interface (Directory, Groups, Create) with no parent, no roles and *Is superuser* off.
+- **Member:** the blueprint adds no one. In the Authentik admin interface open the group, choose Users, and add the person who will be the first Global Manager. They get the role at their next sign-in or the next periodic user sync (`SYNC_INTERVAL_MINUTES`, default 10).
+
+---
+
 ## **🔧 Advanced Configuration**
 
 ### **ECS Sizing Overrides**
