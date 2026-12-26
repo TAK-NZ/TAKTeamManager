@@ -6,6 +6,7 @@ const {
   familyFromClientUid,
   familyFromPlatform,
   classifyClientFamily,
+  isEtlClientUid,
   rememberUnrecognisedPlatform,
   resetUnrecognisedPlatforms
 } = require('./clientFamily');
@@ -74,6 +75,34 @@ describe('classifyClientFamily', () => {
     expect(ALL_FAMILIES).toContain(classifyClientFamily());
     expect(ALL_FAMILIES).toContain(classifyClientFamily(null));
     expect(ALL_FAMILIES).toContain(classifyClientFamily('text'));
+  });
+});
+describe('CloudTAK ETL connections', () => {
+  const ETL_UID = 'etl-volcano (ETL)';
+  it('are their own family, by the platform string or by the Client_Uid alone', () => {
+    expect(classifyClientFamily({ takClient: 'ATAK-CloudTAK', clientUid: ETL_UID })).toBe('cloudtak_etl');
+    expect(classifyClientFamily({ takClient: 'unknown', clientUid: ETL_UID })).toBe('cloudtak_etl');
+    expect(classifyClientFamily({ clientUid: 'ckadmin (ETL)' })).toBe('cloudtak_etl');
+    expect(classifyClientFamily({ clientUid: 'x (etl)' })).toBe('cloudtak_etl');
+  });
+  it('a person on CloudTAK stays cloudtak, and a non-CloudTAK client is never an ETL', () => {
+    expect(classifyClientFamily({ takClient: 'ATAK-CloudTAK', clientUid: CLOUDTAK_UID })).toBe(CLIENT_FAMILIES.CLOUDTAK);
+    expect(classifyClientFamily({ clientUid: 'ANDROID-CloudTAK-chris@example.test' })).toBe(CLIENT_FAMILIES.CLOUDTAK);
+    // An explicit platform string wins over a uid that merely contains the marker
+    expect(classifyClientFamily({ takClient: 'ATAK-CIV', clientUid: ETL_UID })).toBe(CLIENT_FAMILIES.ATAK);
+  });
+  it('leaves familyFromClientUid alone, because the history backfill SQL mirrors it', () => {
+    expect(familyFromClientUid(ETL_UID)).toBe(CLIENT_FAMILIES.CLOUDTAK);
+  });
+  it('isEtlClientUid is total and only true for a string with the (ETL) marker', () => {
+    for (const v of [null, undefined, NaN, Infinity, 7, 10n, Symbol('x'), {}, [], '', 'chris (Web)', 'ETL', '(ET L)']) {
+      expect(isEtlClientUid(v)).toBe(false);
+    }
+    expect(isEtlClientUid('a (ETL)')).toBe(true);
+    expect(isEtlClientUid('A (etl) b')).toBe(true);
+  });
+  it('is exact, not coarse', () => {
+    expect(isCoarseFamily('cloudtak_etl')).toBe(false);
   });
 });
 describe('isCoarseFamily', () => {

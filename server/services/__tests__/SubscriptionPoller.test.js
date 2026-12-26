@@ -2192,7 +2192,53 @@ describe('SubscriptionPoller CloudTAK sub-family split (CLOUDTAK_SESSIONS_ENABLE
     const inserts = statements().filter(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
     expect(inserts).toHaveLength(1);
     expect(inserts[0].sql).toContain('unnest($1::text[])');
-    expect(inserts[0].params).toEqual([['bob (ETL)', 'bob (Web)'], 'Pacific/Auckland', 'cloudtak', 3]);
+    expect(inserts[0].params).toEqual([
+      ['bob (ETL)', 'bob (Web)'],
+      'Pacific/Auckland',
+      'cloudtak',
+      3,
+      ['cloudtak_android', 'cloudtak_ios', 'cloudtak_desktop_web']
+    ]);
+    // A failed lookup never deletes anything: there is no classified row to replace the lumped one.
+    expect(statements().some(({ sql }) => sql.includes('DELETE FROM client_daily_activity'))).toBe(false);
+  });
+  it('never writes the lumped row beside a classified row the same person already has today', async () => {
+    selectConnectedCloudTakUsers([{ username: 'bob', user_id: 3, client_uids: ['bob (Web)'] }]);
+    jest.spyOn(CloudTakClientMixService, 'classifyActiveSessionFamilies').mockResolvedValue({ ok: true, sessions: [] });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    await poller.recordCloudTakSubFamilies();
+    const [insert] = statements().filter(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
+    expect(insert).toBeDefined(); // a lumped insert was issued (guarded, below)
+    expect(insert.sql).toContain('WHERE NOT EXISTS');
+    expect(insert.sql).toContain('x.user_id = $4');
+    expect(insert.sql).toContain('x.family = ANY($5::text[])');
+  });
+  it('replaces a lumped row an earlier poll wrote today once the person\'s sessions are classified, after writing the classified rows', async () => {
+    selectConnectedCloudTakUsers([{ username: 'chris', user_id: 7, client_uids: ['chris (Web)'] }]);
+    jest.spyOn(CloudTakClientMixService, 'classifyActiveSessionFamilies').mockResolvedValue({
+      ok: true,
+      sessions: [{ id: 'session-web', family: 'cloudtak_desktop_web' }]
+    });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    await poller.recordCloudTakSubFamilies();
+    const all = statements().filter(({ sql }) => sql.includes('client_daily_activity'));
+    expect(all.map(({ sql }) => (sql.includes('DELETE') ? 'DELETE' : 'INSERT'))).toEqual(['INSERT', 'DELETE']);
+    expect(all[1].params).toEqual(['Pacific/Auckland', 7, 'cloudtak']);
+    expect(all[1].sql).toContain('AND user_id = $2');
+    expect(all[1].sql).toContain('AND family = $3');
+  });
+  it('records a CloudTAK ETL connection as its own family even with the flag on (it is never deferred to the sessions), replacing a lumped row from earlier today', async () => {
+    pool.query.mockResolvedValue({ rowCount: 1 });
+    const poller = new SubscriptionPoller({ takServerService: {}, pool });
+    const family = await poller.recordClientFamily(['etl-volcano (ETL)'], 'etl-volcano (ETL)', 'ATAK-CloudTAK');
+    expect(family).toBe('cloudtak_etl');
+    const update = statements().find(({ sql }) => sql.includes('SET client_family = $2'));
+    expect(update.params[1]).toBe('cloudtak_etl');
+    const del = statements().find(({ sql }) => sql.includes('DELETE FROM client_daily_activity'));
+    expect(del.params).toEqual([['etl-volcano (ETL)'], 'Pacific/Auckland', ['uid_android', 'uid_ios', 'uid_windows', 'other', 'cloudtak']]);
+    const insert = statements().find(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
+    expect(insert).toBeDefined(); // not deferred to the sessions step like a person's CloudTAK row
+    expect(insert.params).toEqual([['etl-volcano (ETL)'], 'Pacific/Auckland', 'cloudtak_etl', false]);
   });
 
   it('also falls back to the lumped row when there are zero active sessions', async () => {
@@ -2204,7 +2250,13 @@ describe('SubscriptionPoller CloudTAK sub-family split (CLOUDTAK_SESSIONS_ENABLE
 
     const inserts = statements().filter(({ sql }) => sql.includes('INSERT INTO client_daily_activity'));
     expect(inserts).toHaveLength(1);
-    expect(inserts[0].params).toEqual([['bob (Web)'], 'Pacific/Auckland', 'cloudtak', 3]);
+    expect(inserts[0].params).toEqual([
+      ['bob (Web)'],
+      'Pacific/Auckland',
+      'cloudtak',
+      3,
+      ['cloudtak_android', 'cloudtak_ios', 'cloudtak_desktop_web']
+    ]);
   });
 
   it('logs and swallows a failure of the DB query, without throwing', async () => {

@@ -12,6 +12,7 @@ const {
 } = require('../utils/clientFamily');
 const { isCloudTakSessionsEnabled } = require('../config/cloudtakSessions');
 const CloudTakClientMixService = require('./CloudTakClientMixService');
+const { CLOUDTAK_SUBFAMILIES } = require('../utils/cloudtakSessionClient');
 const logger = require('../config/logger').createLogger('SubscriptionPoller');
 
 /**
@@ -713,12 +714,15 @@ class SubscriptionPoller {
       [clientUids, family, coarse, COARSE_FAMILIES]
     );
     if (!coarse) {
+      // An exact family replaces a coarse row of the same day and device. A CloudTAK ETL connection also replaces the
+      // lumped `cloudtak` row an earlier poll (before ETL was its own family) may have written for it today.
+      const replaced = family === CLIENT_FAMILIES.CLOUDTAK_ETL ? [...COARSE_FAMILIES, CLIENT_FAMILIES.CLOUDTAK] : COARSE_FAMILIES;
       await this.pool.query(
         `DELETE FROM client_daily_activity
           WHERE day = (now() AT TIME ZONE $2)::date
             AND client_uid = ANY($1::text[])
             AND family = ANY($3::text[])`,
-        [clientUids, displayTimezone, COARSE_FAMILIES]
+        [clientUids, displayTimezone, replaced]
       );
     }
     const deferToCloudTakSubFamilies = family === CLIENT_FAMILIES.CLOUDTAK && isCloudTakSessionsEnabled();
@@ -782,13 +786,30 @@ class SubscriptionPoller {
               [session.id, displayTimezone, session.family, row.user_id]
             );
           }
+          // The person's connection is now represented by their classified sessions, so a lumped row an earlier poll
+          // wrote today (their connection lingering after a sign-out, or before the sessions could be read) would
+          // count the same session a second time. An exact family replaces a lumped one.
+          await this.pool.query(
+            `DELETE FROM client_daily_activity
+              WHERE day = (now() AT TIME ZONE $1)::date
+                AND user_id = $2
+                AND family = $3`,
+            [displayTimezone, row.user_id, CLIENT_FAMILIES.CLOUDTAK]
+          );
         } else {
+          // Nothing to classify (no active session right now, or the lookup failed): keep the lumped row so the
+          // connection is still counted, but never beside a classified row the same person has today.
           await this.pool.query(
             `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
              SELECT (now() AT TIME ZONE $2)::date, u, $3, $4
                FROM unnest($1::text[]) AS u
+              WHERE NOT EXISTS (
+                      SELECT 1 FROM client_daily_activity x
+                       WHERE x.day = (now() AT TIME ZONE $2)::date
+                         AND x.user_id = $4
+                         AND x.family = ANY($5::text[]))
              ON CONFLICT (day, client_uid, family) DO NOTHING`,
-            [row.client_uids, displayTimezone, CLIENT_FAMILIES.CLOUDTAK, row.user_id]
+            [row.client_uids, displayTimezone, CLIENT_FAMILIES.CLOUDTAK, row.user_id, Object.values(CLOUDTAK_SUBFAMILIES)]
           );
         }
       } catch (error) {

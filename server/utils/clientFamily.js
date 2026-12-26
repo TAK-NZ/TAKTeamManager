@@ -35,6 +35,7 @@ const CLIENT_FAMILIES = Object.freeze({
   WINTAK: 'wintak',
   TAKX: 'takx',
   CLOUDTAK: 'cloudtak',
+  CLOUDTAK_ETL: 'cloudtak_etl',
   UID_ANDROID: 'uid_android',
   UID_IOS: 'uid_ios',
   UID_WINDOWS: 'uid_windows',
@@ -82,12 +83,28 @@ function familyFromPlatform(takClient) {
   return null;
 }
 /**
+ * Is this the Client_Uid of a CloudTAK ETL connection (`<layer name> (ETL)`)? An ETL is a data feed CloudTAK keeps
+ * connected to TAK Server for a layer: no person signs in to it, so it has no CloudTAK login session to classify.
+ * The same `(ETL)` marker `classifyClientType` uses.
+ *
+ * @param {unknown} clientUid
+ * @returns {boolean}
+ */
+function isEtlClientUid(clientUid) {
+  return typeof clientUid === 'string' && clientUid.toLowerCase().includes('(etl)');
+}
+/**
+ * CloudTAK is one family by its platform string and its Client_Uid, but an ETL connection is not a person on a device
+ * and can never be split into iOS / Android / web, so it is its own family instead of "CloudTAK (not split)".
+ * Applies on top of both sources, so `familyFromClientUid` (which the history backfill SQL mirrors) is unchanged.
+ *
  * @param {{ takClient?: unknown, clientUid?: unknown }} [input]
  * @returns {string} one of CLIENT_FAMILIES
  */
 function classifyClientFamily(input) {
   const source = input && typeof input === 'object' ? input : {};
-  return familyFromPlatform(source.takClient) || familyFromClientUid(source.clientUid);
+  const family = familyFromPlatform(source.takClient) || familyFromClientUid(source.clientUid);
+  return family === CLIENT_FAMILIES.CLOUDTAK && isEtlClientUid(source.clientUid) ? CLIENT_FAMILIES.CLOUDTAK_ETL : family;
 }
 const MAX_REMEMBERED_PLATFORMS = 50;
 const MAX_PLATFORM_LENGTH = 64;
@@ -119,6 +136,7 @@ module.exports = {
   isCoarseFamily,
   familyFromClientUid,
   familyFromPlatform,
+  isEtlClientUid,
   classifyClientFamily,
   rememberUnrecognisedPlatform,
   resetUnrecognisedPlatforms

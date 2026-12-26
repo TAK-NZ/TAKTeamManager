@@ -21,10 +21,25 @@ describe('CLIENT_FAMILIES', () => {
   it('matches the families the server can send', () => {
     expect(CLIENT_FAMILIES.map((f) => f.key).sort()).toEqual(
       [
-        'atak', 'cloudtak', 'cloudtak_android', 'cloudtak_desktop_web', 'cloudtak_ios', 'itak', 'other', 'takx',
+        'atak', 'cloudtak', 'cloudtak_android', 'cloudtak_desktop_web', 'cloudtak_etl', 'cloudtak_ios', 'itak', 'other',
+        'takx',
         'tak_aware', 'uid_android', 'uid_ios', 'uid_windows', 'wintak'
       ].sort()
     )
+  })
+})
+describe('CloudTAK ETL family', () => {
+  it('is labelled in text, distinct from the lumped "not split" family, and not hatched', () => {
+    const etl = CLIENT_FAMILIES.find((f) => f.key === 'cloudtak_etl')
+    expect(etl, 'cloudtak_etl is not in CLIENT_FAMILIES').toBeDefined()
+    expect(etl.label).toBe('CloudTAK (ETL)')
+    expect(etl.hatched).toBe(false)
+    const colours = CLIENT_FAMILIES.filter((f) => !f.hatched).map((f) => f.color)
+    expect(colours.filter((c) => c === etl.color)).toHaveLength(1)
+  })
+  it('shows as its own row in the daily table beside the CloudTAK families', () => {
+    const rows = nowRows({ total: 3, families: { cloudtak_etl: 1, cloudtak_desktop_web: 2 } }).rows
+    expect(rows.map((r) => r.key)).toEqual(['cloudtak_desktop_web', 'cloudtak_etl'])
   })
 })
 describe('nowRows', () => {
