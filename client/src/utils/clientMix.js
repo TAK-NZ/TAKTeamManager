@@ -9,8 +9,9 @@
  * sub-families `server/utils/cloudtakSessionClient.js` adds: `cloudtak_ios`, `cloudtak_android`,
  * `cloudtak_desktop_web`, sent instead of the lumped `cloudtak` whenever `CLOUDTAK_SESSIONS_ENABLED` classified it).
  * `uid_*` and `other` are COARSE: the client was identified only from the shape of its client UID, so the page draws
- * them hatched and says so in their label. The lumped `cloudtak` key is kept, labelled "CloudTAK (not split)", for
- * whenever classification did not run at all (the flag off, or a person's CloudTAK call failing that poll/request).
+ * them hatched and says so in their label. `cloudtak_etl` is a CloudTAK ETL connection: a data feed, not a person on a
+ * device, so it has no login session to split. The lumped `cloudtak` key is kept, labelled "CloudTAK (not split)", for
+ * the days recorded before the split existed, and for a person whose CloudTAK sessions could not be read.
  *
  * No React import and no DOM, so a test can reach it directly.
  */
@@ -29,6 +30,7 @@ export const CLIENT_FAMILIES = Object.freeze([
   { key: 'cloudtak_ios', label: 'CloudTAK (iOS app)', color: '#CC79A7', hatched: false },
   { key: 'cloudtak_android', label: 'CloudTAK (Android app)', color: '#44AA99', hatched: false },
   { key: 'cloudtak_desktop_web', label: 'CloudTAK (Web / desktop)', color: '#374151', hatched: false },
+  { key: 'cloudtak_etl', label: 'CloudTAK (ETL)', color: '#A6761D', hatched: false },
   { key: 'uid_android', label: 'Android (client not identified)', color: '#0072B2', hatched: true },
   { key: 'uid_ios', label: 'iOS (client not identified)', color: '#009E73', hatched: true },
   { key: 'uid_windows', label: 'Windows (client not identified)', color: '#C9B800', hatched: true },

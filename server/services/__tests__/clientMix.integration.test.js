@@ -291,4 +291,75 @@ describe('CloudTAK sub-family split against a real database (CLOUDTAK_SESSIONS_E
       families: { atak: 1, cloudtak: 1 }
     });
   });
+  const todayRows = async (userId) => {
+    const { rows } = await pool.query(
+      `SELECT client_uid, family FROM client_daily_activity
+        WHERE day = (now() AT TIME ZONE 'Pacific/Auckland')::date AND user_id = $1 ORDER BY family, client_uid`,
+      [userId]
+    );
+    return rows;
+  };
+  it('does not write a lumped row beside classified rows the person already has today, even when a later poll finds no active session or the lookup fails', async () => {
+    const { resetCache } = require('../CloudTakClientMixService');
+    // The first test left carol with two classified rows today and no lumped one.
+    const before = await todayRows(ids.carol);
+    expect(before.map((r) => r.family)).toEqual(expect.arrayContaining(['atak', 'cloudtak_desktop_web', 'cloudtak_ios']));
+    expect(before.some((r) => r.family === 'cloudtak')).toBe(false);
+    resetCache();
+    stubFetch({ status: 200, body: { total: 1, items: [{ id: 'gone', active: false, user_agent: 'Mozilla/5.0 (Windows NT 10.0)' }] } });
+    await poller.recordCloudTakSubFamilies();
+    resetCache();
+    stubFetch({ status: 500, body: null });
+    await poller.recordCloudTakSubFamilies();
+    expect(await todayRows(ids.carol)).toEqual(before);
+  });
+  it('replaces a lumped row written earlier the same day when the sessions are classified, leaving other people\'s rows alone', async () => {
+    const { resetCache } = require('../CloudTakClientMixService');
+    const { rows: [erin] } = await pool.query(
+      `INSERT INTO users (username, email, is_team_device) VALUES ('erin', 'erin@example.test', false) RETURNING id`
+    );
+    await pool.query(`INSERT INTO tak_devices (client_uid, user_id, cert_id, revoked, connected) VALUES ('erin@example.test (Web)', $1, 90, false, true)`, [erin.id]);
+    // Before the sessions could be read: a lumped row for erin, and a lumped row for carol that must survive untouched
+    await pool.query(
+      `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
+       VALUES ((now() AT TIME ZONE 'Pacific/Auckland')::date, 'erin@example.test (Web)', 'cloudtak', $1)`, [erin.id]
+    );
+    await poller.recordClientFamily(['erin@example.test (Web)'], 'erin@example.test (Web)', 'ATAK-CloudTAK');
+    resetCache();
+    // The stubbed fetch answers every person alike, so only erin may be connected to CloudTAK for this step
+    await pool.query(`UPDATE tak_devices SET connected = false WHERE user_id = $1`, [ids.carol]);
+    stubFetch({ status: 200, body: { total: 1, items: [{ id: 'erin-session', active: true, user_agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158 Safari/537.36' }] } });
+    try {
+      await poller.recordCloudTakSubFamilies();
+    } finally {
+      await pool.query(`UPDATE tak_devices SET connected = true WHERE user_id = $1`, [ids.carol]);
+    }
+    const erinRows = await todayRows(erin.id);
+    expect(erinRows).toEqual([{ client_uid: 'erin-session', family: 'cloudtak_desktop_web' }]);
+    // carol's rows from earlier tests were not touched
+    expect((await todayRows(ids.carol)).length).toBeGreaterThan(0);
+  });
+  it('records a CloudTAK ETL connection as cloudtak_etl: not deferred, no lumped row left beside it, and counted as its own family without a CloudTAK call', async () => {
+    const { resetCache } = require('../CloudTakClientMixService');
+    const { rows: [frank] } = await pool.query(
+      `INSERT INTO users (username, email, is_team_device) VALUES ('frank', 'frank@example.test', false) RETURNING id`
+    );
+    await pool.query(`INSERT INTO tak_devices (client_uid, user_id, cert_id, revoked, connected) VALUES ('volcano-feed (ETL)', $1, 91, false, true)`, [frank.id]);
+    await pool.query(
+      `INSERT INTO client_daily_activity (day, client_uid, family, user_id)
+       VALUES ((now() AT TIME ZONE 'Pacific/Auckland')::date, 'volcano-feed (ETL)', 'cloudtak', $1)`, [frank.id]
+    );
+    expect(await poller.recordClientFamily(['volcano-feed (ETL)'], 'volcano-feed (ETL)', 'ATAK-CloudTAK')).toBe('cloudtak_etl');
+    expect(await todayRows(frank.id)).toEqual([{ client_uid: 'volcano-feed (ETL)', family: 'cloudtak_etl' }]);
+    const { rows: [device] } = await pool.query(`SELECT client_family FROM tak_devices WHERE client_uid = 'volcano-feed (ETL)'`);
+    expect(device.client_family).toBe('cloudtak_etl');
+    // The sessions step does not pick it up (it only looks at people on the lumped family)
+    resetCache();
+    stubFetch({ status: 500, body: null });
+    await poller.recordCloudTakSubFamilies();
+    expect(await todayRows(frank.id)).toEqual([{ client_uid: 'volcano-feed (ETL)', family: 'cloudtak_etl' }]);
+    const res = await request(app).get('/api/statistics').query({ window: 8 });
+    expect(res.body.clients.now.families.cloudtak_etl).toBe(1);
+    expect(res.body.clients.days.at(-1).families.cloudtak_etl).toBe(1);
+  });
 });
