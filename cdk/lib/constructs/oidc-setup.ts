@@ -39,7 +39,7 @@ export class OidcSetup extends Construct {
     const { envConfig, authentikUrl, authentikAdminSecretArn, appUrl, kmsKey } = props;
 
     const setupFn = new nodejs.NodejsFunction(this, 'OidcSetupFunction', {
-      runtime: lambda.Runtime.NODEJS_24_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       entry: path.join(__dirname, '../../src/oidc-setup/index.js'),
       // Pin the deps lock file to the Lambda's OWN lock, not cdk/'s root lock.
       // NodejsFunction otherwise walks up and picks cdk/package-lock.json,
@@ -52,7 +52,7 @@ export class OidcSetup extends Construct {
       bundling: {
         minify: true,
         sourceMap: true,
-        target: 'node24',
+        target: 'node26',
         // AWS SDK v3 is provided by the Lambda runtime; keep it external.
         externalModules: ['@aws-sdk/*'],
         // Let esbuild install these from src/oidc-setup/package.json at synth

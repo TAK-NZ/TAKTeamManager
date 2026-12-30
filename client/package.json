@@ -1,6 +1,6 @@
 {
   "name": "tak-team-manager-client",
-  "version": "2026.12.13",
+  "version": "2026.12.14",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -41,8 +41,8 @@
   },
   "overrides": {
     "undici": "7.30.1",
-    "brace-expansion": "5.0.12",
-    "minimatch": "11.0.10",
+    "brace-expansion": "5.1.6",
+    "minimatch": "11.0.31",
     "source-map-js": "1.2.2"
   }
 }
