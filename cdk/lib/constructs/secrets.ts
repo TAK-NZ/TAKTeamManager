@@ -78,14 +78,14 @@ export class AppSecrets extends Construct {
     });
 
     const generatorFn = new nodejs.NodejsFunction(this, 'SecretGeneratorFunction', {
-      runtime: lambda.Runtime.NODEJS_24_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       entry: path.join(__dirname, '../../src/secret-generator/index.js'),
       handler: 'handler',
       timeout: cdk.Duration.minutes(1),
       memorySize: 128,
       bundling: {
         minify: true,
-        target: 'node24',
+        target: 'node26',
         externalModules: ['@aws-sdk/*']
       }
     });

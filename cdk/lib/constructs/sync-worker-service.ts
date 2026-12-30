@@ -145,7 +145,7 @@ export class SyncWorkerService extends Construct {
 
     // The worker re-resolves its own secrets at runtime under this stack's
     // secret-name prefix, exactly like the app.
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['secretsmanager:GetSecretValue'],
       resources: [

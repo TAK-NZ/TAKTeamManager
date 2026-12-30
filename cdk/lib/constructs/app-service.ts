@@ -112,7 +112,7 @@ export class AppService extends Construct {
     // The app may re-resolve its own secrets at runtime (SECRETS_PROVIDER),
     // and reads the DB/JWT/credential/authentik secrets — all under this
     // stack's own secret name prefix. Scope GetSecretValue to that prefix.
-    taskRole.addToPolicy(new iam.PolicyStatement({
+    taskRole.addToPrincipalPolicy(new iam.PolicyStatement({
       effect: iam.Effect.ALLOW,
       actions: ['secretsmanager:GetSecretValue'],
       resources: [
