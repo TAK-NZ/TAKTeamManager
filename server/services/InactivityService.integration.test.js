@@ -136,3 +136,90 @@ describe('InactivityService.report', () => {
       .toMatchObject({ suspend_on: '', note: 'Last Global Manager: never suspended' });
   });
 });
+
+describe('InactivityService.run', () => {
+  const sent = [];
+  let failFor = null;
+  const mailer = {
+    sendEmail: async (to, template, variables) => {
+      if (to === failFor) throw new Error('SMTP is down');
+      sent.push({ to, template, variables });
+    }
+  };
+  const run = (now) => InactivityService.run({ mailer, now });
+  /** Heartbeats are written with the database clock; move them to the pretend time. */
+  const currentAt = async (now) => {
+    await current();
+    await pool.query('UPDATE job_heartbeats SET last_success_at = $1', [now]);
+  };
+  const later = (days) => new Date(Date.now() + days * DAY_MS);
+  const notices = async () => (await pool.query('SELECT user_id, last_tier FROM inactivity_notices')).rows;
+
+  beforeEach(() => {
+    sent.length = 0;
+    failFor = null;
+  });
+
+  it('sends the three reminders once each, and tells the team admin with the second', async () => {
+    const adminId = await addAccount('boss', { login: 1 });
+    const memberId = await addAccount('member', { login: 400 });
+    const { rows: [parent] } = await pool.query(`INSERT INTO teams (name) VALUES ('Parent') RETURNING id`);
+    const { rows: [child] } = await pool.query(
+      `INSERT INTO teams (name, parent_team_id) VALUES ('<Child>', $1) RETURNING id`, [parent.id]);
+    await pool.query(`INSERT INTO team_memberships (user_id, team_id, role) VALUES ($1, $2, 'admin')`,
+      [adminId, parent.id]);
+    await pool.query(`INSERT INTO team_memberships (user_id, team_id, role) VALUES ($1, $2, 'member')`,
+      [memberId, child.id]);
+
+    for (const day of [0, 1, 30, 31, 53, 54]) {
+      await currentAt(later(day));
+      // The admin keeps signing in
+      await pool.query(`UPDATE user_cache SET last_login = $1 WHERE username = 'boss'`, [later(day)]);
+      await run(later(day));
+    }
+
+    expect(sent.map((m) => [m.to, m.template])).toEqual([
+      ['member@example.org', 'inactivity_reminder'],
+      ['member@example.org', 'inactivity_reminder'],
+      ['boss@example.org', 'inactivity_admin_notice'],
+      ['member@example.org', 'inactivity_reminder']
+    ]);
+    expect(sent[2].variables.account_list).toContain('member (member), &lt;Child&gt;, to be suspended on ');
+    expect(await notices()).toEqual([{ user_id: memberId, last_tier: 7 }]);
+  });
+
+  it('keeps no notice for a reminder that could not be sent, and tries again', async () => {
+    await addAccount('member', { login: 400 });
+    failFor = 'member@example.org';
+    await current();
+    expect(await run()).toEqual({ reminded: 0, failed: 1 });
+    expect(await notices()).toEqual([]);
+    failFor = null;
+    expect(await run()).toEqual({ reminded: 1, failed: 0 });
+  });
+
+  it('forgets the notice once the person signs in or connects', async () => {
+    await addAccount('member', { login: 400 });
+    await current();
+    await run();
+    await pool.query(`UPDATE user_cache SET last_login = now()`);
+    await run();
+    expect(await notices()).toEqual([]);
+  });
+
+  it('sends nothing when the data is not current', async () => {
+    await addAccount('member', { login: 400 });
+    expect((await run()).skipped).toHaveLength(2);
+    expect(sent).toEqual([]);
+  });
+
+  it('uses the seeded templates, with every placeholder filled', async () => {
+    await addAccount('member', { login: 400 });
+    await current();
+    await run();
+    const { rows } = await pool.query(
+      `SELECT subject_template, body_template FROM email_templates WHERE template_key = 'inactivity_reminder'`);
+    const placeholders = (rows[0].subject_template + rows[0].body_template).match(/\{\{\w+\}\}/g);
+    expect(placeholders.map((p) => p.slice(2, -2)).filter((name) => !sent[0].variables[name])).toEqual([]);
+  });
+});

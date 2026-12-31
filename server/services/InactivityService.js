@@ -15,6 +15,8 @@
  */
 
 const pool = require('../config/database');
+const logger = require('../config/logger').createLogger('InactivityService');
+const EmailService = require('./EmailService');
 const { isDeviceMgmtEnabled } = require('../config/deviceMgmt');
 const { isIgnoredAuthentikUsername } = require('../config/authentikSyncIgnore');
 const { getInactivitySettings } = require('../config/inactivity');
@@ -54,7 +56,136 @@ const ACCOUNTS_SQL = `
      AND u.authentik_user_id IS NOT NULL
    ORDER BY u.id`;
 
+/**
+ * For each of the given teams, the active admins of it and of every team above it, with how far up each one is.
+ */
+const TEAM_ADMINS_SQL = `
+  WITH RECURSIVE chain AS (
+    SELECT id AS start_id, id, parent_team_id, 0 AS distance FROM teams WHERE id = ANY($1::int[])
+    UNION ALL
+    SELECT c.start_id, t.id, t.parent_team_id, c.distance + 1
+      FROM chain c JOIN teams t ON t.id = c.parent_team_id
+     WHERE c.distance < 10
+  )
+  SELECT c.start_id, c.distance, u.id, u.email, u.first_name, u.username
+    FROM chain c
+    JOIN team_memberships tm ON tm.team_id = c.id AND tm.role = 'admin' AND tm.inherited_from_team_id IS NULL
+    JOIN users u ON u.id = tm.user_id
+   WHERE u.account_status = 'active' AND u.is_team_device = false`;
+
+/** Names are typed by people and the email body is sent as HTML. */
+function escapeHtml(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function formatDate(date) {
+  return new Intl.DateTimeFormat('en-NZ', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: process.env.DIGEST_TIMEZONE || 'Pacific/Auckland'
+  }).format(date);
+}
+
+let defaultMailer = null;
+function getMailer() {
+  defaultMailer = defaultMailer ?? new EmailService();
+  return defaultMailer;
+}
+
 class InactivityService {
+  /**
+   * One pass over every account: send the reminders that are due. Does nothing when the settings are incomplete or the
+   * activity data is not current.
+   *
+   * A notice is written only after its email has been handed to the mail server, so a send that fails is tried again on
+   * the next pass and the account is not moved any closer to suspension by it.
+   *
+   * @returns {Promise<{skipped: string[]}|{reminded: number, failed: number}>}
+   */
+  static async run({ db = pool, now = new Date(), mailer } = {}) {
+    const settings = getInactivitySettings();
+    if (!settings) return { skipped: ['The inactive-account limits and reminder days are not configured'] };
+    const problems = await InactivityService.dataProblems({ db, now });
+    if (problems.length > 0) return { skipped: problems };
+
+    const send = mailer ?? getMailer();
+    const evaluated = await InactivityService.evaluate({ db, now, settings });
+    const activeGlobalManagers = evaluated.filter((e) => e.account.is_global_manager).length;
+    // Team admins are told with the second reminder: by then the first one has not been acted on
+    const adminTier = settings.reminderDays[1] ?? settings.reminderDays[0];
+    const result = { reminded: 0, failed: 0 };
+    const tellAdmins = [];
+
+    for (const { account, activityAt, notice, decision } of evaluated) {
+      // The last Global Manager is never suspended, so is not told they will be
+      const protectedAccount = account.is_global_manager && activeGlobalManagers === 1;
+      try {
+        if (decision.action === 'clear' || (protectedAccount && notice)) {
+          await db.query('DELETE FROM inactivity_notices WHERE user_id = $1', [account.id]);
+        } else if (!protectedAccount && decision.action === 'remind') {
+          await send.sendEmail(account.email, 'inactivity_reminder', {
+            first_name: escapeHtml(account.first_name || account.username),
+            username: escapeHtml(account.username),
+            suspend_date: formatDate(decision.suspendOn),
+            sign_in_url: `${process.env.FRONTEND_URL || ''}/`
+          }, { targetUserId: account.id });
+          await db.query(
+            `INSERT INTO inactivity_notices (user_id, activity_at, suspend_on, last_tier, updated_at)
+             VALUES ($1, $2, $3, $4, now())
+             ON CONFLICT (user_id) DO UPDATE SET activity_at = EXCLUDED.activity_at,
+               suspend_on = EXCLUDED.suspend_on, last_tier = EXCLUDED.last_tier, updated_at = now()`,
+            [account.id, activityAt, decision.suspendOn, decision.tier]
+          );
+          result.reminded += 1;
+          if (decision.tier === adminTier) tellAdmins.push({ account, suspendOn: decision.suspendOn });
+        }
+      } catch (error) {
+        result.failed += 1;
+        logger.error({ err: error, userId: account.id }, 'Could not process an inactive account');
+      }
+    }
+
+    await InactivityService.notifyTeamAdmins(tellAdmins, { db, mailer: send });
+    return result;
+  }
+
+  /**
+   * One email to each team admin, listing the people concerned. The admins are those of the person's team, or of the
+   * nearest team above it that has one. Best-effort: the person's own reminder has already gone.
+   */
+  static async notifyTeamAdmins(entries, { db = pool, mailer } = {}) {
+    const teamIds = [...new Set(entries.map((e) => e.account.direct_team_id).filter(Boolean))];
+    if (teamIds.length === 0) return;
+
+    try {
+      const { rows } = await db.query(TEAM_ADMINS_SQL, [teamIds]);
+      const byAdmin = new Map();
+      for (const { account, suspendOn } of entries) {
+        const admins = rows.filter((r) => r.start_id === account.direct_team_id && r.id !== account.id && r.email);
+        if (admins.length === 0) continue;
+        const nearest = Math.min(...admins.map((r) => r.distance));
+        const name = [account.first_name, account.last_name].filter(Boolean).join(' ') || account.username;
+        const line = `${escapeHtml(name)} (${escapeHtml(account.username)}), ${escapeHtml(account.team_name)}, `
+          + `to be suspended on ${formatDate(suspendOn)}`;
+        for (const admin of admins.filter((r) => r.distance === nearest)) {
+          if (!byAdmin.has(admin.id)) byAdmin.set(admin.id, { admin, lines: [] });
+          byAdmin.get(admin.id).lines.push(line);
+        }
+      }
+
+      for (const { admin, lines } of byAdmin.values()) {
+        try {
+          await mailer.sendEmail(admin.email, 'inactivity_admin_notice', {
+            first_name: escapeHtml(admin.first_name || admin.username),
+            account_list: lines.join('\n')
+          }, { targetUserId: admin.id });
+        } catch (error) {
+          logger.error({ err: error, adminUserId: admin.id }, 'Could not tell a team admin about inactive accounts');
+        }
+      }
+    } catch (error) {
+      logger.error({ err: error }, 'Could not look up team admins for inactive accounts');
+    }
+  }
+
   /**
    * Why the activity data cannot be trusted right now. Empty when it can.
    *

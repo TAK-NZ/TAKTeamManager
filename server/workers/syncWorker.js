@@ -141,6 +141,8 @@ const RetentionCleanupJob = require('../services/RetentionCleanupJob');
 const DailyStatsSnapshotJob = require('../services/DailyStatsSnapshotJob');
 // Suspends accounts whose activation window has passed without a first sign-in.
 const ActivationExpiryJob = require('../services/ActivationExpiryJob');
+// Reminds, then suspends, accounts with no recent activity.
+const InactivityJob = require('../services/InactivityJob');
 // Authentik scaling (Phase 3): the periodic anti-drift sweep, started/
 // stopped alongside the other scheduled jobs. Its own `start()` gates on
 // both OWNED_GROUP_SWEEP_ENABLED and BULK_GROUP_RECONCILE_ENABLED, so it is
@@ -526,6 +528,8 @@ class SyncWorker {
     // immediately then on its own interval.
     this.dailyStatsSnapshotJob = new DailyStatsSnapshotJob();
     this.activationExpiryJob = new ActivationExpiryJob();
+    // Its `start()` self-gates on INACTIVITY_SUSPENSION_ENABLED.
+    this.inactivityJob = new InactivityJob();
 
     // Authentik scaling (Phase 3): the anti-drift sweep, constructed
     // unconditionally (no timer/I/O at construction) like the jobs above;
@@ -642,6 +646,7 @@ class SyncWorker {
     // advisory lock keeps only one worker writing today's row per tick).
     this.dailyStatsSnapshotJob.start();
     this.activationExpiryJob.start();
+    this.inactivityJob.start();
 
     // Authentik scaling (Phase 3): start the anti-drift sweep. Its own
     // `start()` no-ops unless OWNED_GROUP_SWEEP_ENABLED and
@@ -804,6 +809,7 @@ class SyncWorker {
     // Statistics page: stop the daily snapshot job alongside the others.
     this.dailyStatsSnapshotJob.stop();
     this.activationExpiryJob.stop();
+    this.inactivityJob.stop();
 
     // Authentik scaling (Phase 3): stop the anti-drift sweep alongside the
     // other scheduled jobs.
