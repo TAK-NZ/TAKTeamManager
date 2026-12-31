@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { UserGroupIcon, UsersIcon, CogIcon, CheckIcon, ArrowUpTrayIcon, ArrowDownTrayIcon, DocumentTextIcon, EnvelopeIcon, NoSymbolIcon, ArrowsRightLeftIcon, DevicePhoneMobileIcon, SignalIcon } from '@heroicons/react/24/outline'
+import { UserGroupIcon, UsersIcon, CogIcon, CheckIcon, ArrowUpTrayIcon, ArrowDownTrayIcon, DocumentTextIcon, EnvelopeIcon, NoSymbolIcon, ArrowsRightLeftIcon, DevicePhoneMobileIcon, SignalIcon, ClockIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { configAPI, usersAPI, teamsAPI, syncAPI, bulkImportAPI, communicationsAPI, settingsAPI, adminAPI } from '../services/api'
 import FormattedDate, { DATE_PRECISION, TOOLTIP_SIDES } from '../components/FormattedDate'
@@ -7,6 +7,7 @@ import { getVariableHints } from '../utils/templateVariableHints'
 import { buildTemplateUpdatePayload, validateTemplateDraft } from '../utils/templateUpdatePayload'
 import { unzipExportedArchive, isImportPayloadShape } from '../utils/settingsImportTransform'
 import ExcludedDomainsManager from '../components/ExcludedDomainsManager'
+import InactiveAccountsTab from '../components/InactiveAccountsTab'
 import { formatQueueAge } from '../utils/formatQueueAge'
 import { formatNumber } from '../utils/formatNumber'
 // Keep the stat cards + sync-status current while the page is open, on the
@@ -950,19 +951,21 @@ export default function Admin({ user }) {
       )}
 
       {/* Configuration Tabs. Mobile fix: below `sm:`, each tab collapses to
-          its icon alone (no visible label) so all five fit one row without
-          horizontal scrolling, matching TeamDetail.jsx's own tab-bar
+          its icon alone (no visible label) so they all fit one row without
+          horizontal scrolling (at wider sizes they wrap rather than run off
+          the edge), matching TeamDetail.jsx's own tab-bar
           convention (icon + `hidden sm:inline` label, full text restored at
           `sm:` and up). The accessible name (aria-label/title) always
           carries the full label regardless of which text is visible. */}
       <div className="card">
         <div className="border-b border-gray-200 dark:border-gray-700">
-          <nav className="-mb-px flex space-x-3 sm:space-x-8" role="tablist">
+          <nav className="-mb-px flex flex-wrap gap-x-3 sm:gap-x-5" role="tablist">
             {[
               { id: 'site', label: 'Site Content', icon: DocumentTextIcon },
               { id: 'emailTemplates', label: 'Email Templates', icon: EnvelopeIcon },
               { id: 'bulkImport', label: 'Bulk Import', icon: ArrowUpTrayIcon },
               { id: 'excludedDomains', label: 'Excluded Domains', icon: NoSymbolIcon },
+              { id: 'inactiveAccounts', label: 'Inactive', icon: ClockIcon },
               { id: 'settingsBackup', label: 'Export / Import', icon: ArrowsRightLeftIcon }
             ].map((tab) => {
               const Icon = tab.icon
@@ -1505,6 +1508,8 @@ export default function Admin({ user }) {
           {activeTab === 'excludedDomains' && (
             <ExcludedDomainsManager />
           )}
+
+          {activeTab === 'inactiveAccounts' && <InactiveAccountsTab />}
 
           {activeTab === 'settingsBackup' && (
             <div className="space-y-8">

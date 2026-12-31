@@ -108,6 +108,9 @@ const routes = {
   // listing route above -- it is the same "enumerate the whole user
   // directory" concern, just as a single number instead of a page of rows.
   'GET /api/users/count': ['user:read:team_admin'],
+  // Inactive-accounts list and CSV: in no role default, so only a Global_Manager's '*' satisfies it.
+  'GET /api/users/inactivity': ['user:inactivity_report:global'],
+  'GET /api/users/inactivity-report': ['user:inactivity_report:global'],
   'GET /api/users/me': ['user:read:own'],
   'POST /api/users/:userId/resend-welcome': ['user:resend_welcome:team_admin'],
   // MFA reset: row-scoped like resend-welcome (Global_Manager, or an admin of one of the target's teams). The route

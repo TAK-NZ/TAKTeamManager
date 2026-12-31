@@ -152,6 +152,7 @@ describe('withJobLock', () => {
         'CERT_EXPIRY_NOTIFICATION',
         'DAILY_STATS_SNAPSHOT',
         'DEVICE_SYNC',
+        'INACTIVITY',
         'OWNED_GROUP_SWEEP',
         'RETENTION_CLEANUP',
         'SUBSCRIPTION_POLLER'

@@ -12,6 +12,7 @@ const {
 } = require('../utils/clientFamily');
 const { isCloudTakSessionsEnabled } = require('../config/cloudtakSessions');
 const CloudTakClientMixService = require('./CloudTakClientMixService');
+const { HEARTBEATS, recordHeartbeat } = require('./jobHeartbeat');
 const { CLOUDTAK_SUBFAMILIES } = require('../utils/cloudtakSessionClient');
 const logger = require('../config/logger').createLogger('SubscriptionPoller');
 
@@ -223,7 +224,13 @@ class SubscriptionPoller {
    */
   async runGuarded() {
     try {
-      await withJobLock(this.pool, JOB_LOCK_KEYS.SUBSCRIPTION_POLLER, () => this.run());
+      await withJobLock(this.pool, JOB_LOCK_KEYS.SUBSCRIPTION_POLLER, async () => {
+        const counts = await this.run();
+        // Connection data is current after this run, unless the poll failed or every write it attempted did
+        if (counts && (counts.failed === 0 || counts.updated > 0)) {
+          await recordHeartbeat(HEARTBEATS.SUBSCRIPTION_POLL, this.pool);
+        }
+      });
     } catch (error) {
       logger.error({ err: error }, 'Subscription poll (guarded) failed');
     }
