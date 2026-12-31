@@ -13,6 +13,11 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.15
+
+- :rocket: The load balancer accepts TLS 1.3 only, with the policy `ELBSecurityPolicy-TLS13-1-3-FIPS-PQ-2025-09`. A client without TLS 1.3 can no longer connect
+- :arrow_up: `js-yaml` 3.15.2 to 3.15.3, a development dependency (GHSA-2xrw-5p2q-h55j)
+
 ### v2026.12.14
 - :arrow_up: `aws-cdk-lib` 2.279.0 to 2.280.0 and the `aws-cdk` CLI 2.1151.0 to 2.1153.0. The two `taskRole.addToPolicy` calls, deprecated in 2.280.0, are now `addToPrincipalPolicy`; the synthesized IAM policies are unchanged
 - :arrow_up: All four Lambdas the stack deploys move from `nodejs24.x` to `nodejs26.x`: the OIDC-setup and secret-generator functions, and the two `custom-resources.Provider` framework functions CDK generates (their runtime follows `aws-cdk-lib`)
