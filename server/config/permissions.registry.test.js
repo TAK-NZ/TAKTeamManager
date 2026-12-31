@@ -430,7 +430,12 @@ describe('registry completeness: every required identifier is satisfiable', () =
   // background-process health (sync_operations queue backlog + sync-worker
   // heartbeat), operator-scoped and all-tenants by design, so it has no
   // resolver and is wildcard-satisfied exactly like admin:stats:read.
-  const REVIEWED_GLOBAL_MANAGER_ONLY = ['user:team:remove', 'user:bulk_remove_from_team', 'admin:stats:read', 'admin:sync_status:read'];
+  // `user:inactivity_report:global` (GET /api/users/inactivity-report) lists accounts across every Organisation with
+  // their sign-in dates, to check the inactive-account rules before they are switched on. Reviewed and deliberate.
+  const REVIEWED_GLOBAL_MANAGER_ONLY = [
+    'user:team:remove', 'user:bulk_remove_from_team', 'admin:stats:read', 'admin:sync_status:read',
+    'user:inactivity_report:global'
+  ];
 
   /**
    * UNREVIEWED pre-existing exceptions. Each of these is satisfiable only

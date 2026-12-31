@@ -1,0 +1,138 @@
+/**
+ * The inactive-account rules against a real Postgres: which accounts the query returns and which activity it counts.
+ * The mocked tests cannot see the SQL. Run explicitly, with the database on localhost:15433.
+ */
+process.env.DB_HOST = process.env.DB_HOST || 'localhost';
+process.env.DB_PORT = process.env.DB_PORT || '15433';
+process.env.DB_USER = process.env.DB_USER || 'postgres';
+process.env.DB_PASSWORD = process.env.DB_PASSWORD || 'postgres123';
+const DB_NAME = `inactivity_test_${process.pid}_${Date.now()}`;
+process.env.DB_NAME = DB_NAME;
+process.env.DEVICE_MGMT_ENABLED = 'true';
+process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES = 'svc-';
+process.env.INACTIVITY_SUSPEND_AFTER_DAYS = '365';
+process.env.INACTIVITY_ADMIN_SUSPEND_AFTER_DAYS = '183';
+process.env.INACTIVITY_REMINDER_DAYS = '60,30,7';
+
+const path = require('path');
+const {
+  createThrowawayDatabase, dropThrowawayDatabase, runMigrationChain
+} = require('../../database/testHelpers/throwawayDatabase');
+const pool = require('../config/database');
+const InactivityService = require('./InactivityService');
+const { recordHeartbeat, HEARTBEATS } = require('./jobHeartbeat');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysAgo = (n) => new Date(Date.now() - n * DAY_MS);
+
+let setupPool;
+let nextPk = 1000;
+
+async function addAccount(username, {
+  created = 800, login = null, admin = false, status = 'active', teamDevice = false, devices = [], reactivated = null
+} = {}) {
+  const pk = nextPk++;
+  const { rows: [user] } = await pool.query(
+    `INSERT INTO users (authentik_user_id, username, email, first_name, account_status, is_team_device, created_at, reactivated_at)
+     VALUES ($1, $2, $3, $2, $4, $5, $6, $7) RETURNING id`,
+    [pk, username, teamDevice ? null : `${username}@example.org`, status, teamDevice, daysAgo(created),
+      reactivated === null ? null : daysAgo(reactivated)]
+  );
+  await pool.query(
+    `INSERT INTO user_cache (authentik_id, username, email, last_login, is_admin, is_team_device)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [String(pk), username, teamDevice ? null : `${username}@example.org`, login === null ? null : daysAgo(login),
+      admin, teamDevice]
+  );
+  for (const [index, device] of devices.entries()) {
+    await pool.query(
+      `INSERT INTO tak_devices (client_uid, user_id, cert_id, last_seen_at, connected) VALUES ($1, $2, $3, $4, $5)`,
+      [device.uid, user.id, pk * 10 + index, device.seen === undefined ? null : daysAgo(device.seen),
+        device.connected === true]
+    );
+  }
+  return user.id;
+}
+
+beforeAll(async () => {
+  setupPool = await createThrowawayDatabase(DB_NAME, 'InactivityService.integration.test.js');
+  runMigrationChain(DB_NAME, path.join(__dirname, '..', '..', 'database', 'migrations'));
+}, 60000);
+
+afterAll(async () => {
+  await pool.end();
+  await setupPool.end();
+  await dropThrowawayDatabase(DB_NAME);
+});
+
+beforeEach(async () => {
+  await pool.query('DELETE FROM inactivity_notices');
+  await pool.query('DELETE FROM tak_devices');
+  await pool.query('DELETE FROM team_memberships');
+  await pool.query('DELETE FROM users');
+  await pool.query('DELETE FROM user_cache');
+  await pool.query('DELETE FROM job_heartbeats');
+});
+
+async function current() {
+  await recordHeartbeat(HEARTBEATS.AUTHENTIK_SYNC);
+  await recordHeartbeat(HEARTBEATS.SUBSCRIPTION_POLL);
+}
+
+const usernames = (report) => report.rows.map((row) => row.username).sort();
+
+describe('InactivityService.report', () => {
+  it('refuses to report on data that has stopped updating', async () => {
+    expect((await InactivityService.report()).problems).toHaveLength(2);
+    await recordHeartbeat(HEARTBEATS.AUTHENTIK_SYNC);
+    expect((await InactivityService.report()).problems).toEqual([
+      'The TAK Server connection poll has not succeeded in the last 2 hours'
+    ]);
+    await pool.query(`UPDATE job_heartbeats SET last_success_at = now() - interval '3 hours'`);
+    expect((await InactivityService.report()).problems).toHaveLength(2);
+  });
+
+  it('counts sign-ins, device connections, creation and unsuspension as activity', async () => {
+    await current();
+    await addAccount('old-login', { login: 400 });
+    await addAccount('recent-login', { login: 10 });
+    await addAccount('recent-device', { login: 400, devices: [{ uid: 'ANDROID-1', seen: 10 }] });
+    await addAccount('connected-now', { login: 400, devices: [{ uid: 'ANDROID-2', seen: 400, connected: true }] });
+    await addAccount('new-never-signed-in', { created: 10 });
+    await addAccount('just-unsuspended', { login: 400, reactivated: 1 });
+    expect(usernames(await InactivityService.report())).toEqual(['old-login']);
+  });
+
+  it('counts an (ETL) certificate only when it is named after the person', async () => {
+    await current();
+    await addAccount('feed-owner', { login: 400, devices: [{ uid: 'Flood Gauges (ETL)', seen: 0, connected: true }] });
+    await addAccount('web-person', { login: 400, devices: [{ uid: 'web-person (ETL)', seen: 1 }] });
+    expect(usernames(await InactivityService.report())).toEqual(['feed-owner']);
+  });
+
+  it('leaves out team devices, service accounts and accounts that are not active', async () => {
+    await current();
+    await addAccount('a-device', { teamDevice: true });
+    await addAccount('svc-feed', { login: 400 });
+    await addAccount('already-suspended', { login: 400, status: 'suspended' });
+    await addAccount('gone', { login: 400, status: 'orphaned' });
+    expect((await InactivityService.report()).rows).toEqual([]);
+  });
+
+  it('gives team admins and Global Managers the shorter limit, and protects the last Global Manager', async () => {
+    await current();
+    await addAccount('member', { login: 200 });
+    const adminId = await addAccount('team-admin', { login: 200 });
+    const { rows: [team] } = await pool.query(`INSERT INTO teams (name) VALUES ('Team A') RETURNING id`);
+    await pool.query(`INSERT INTO team_memberships (user_id, team_id, role) VALUES ($1, $2, 'admin')`,
+      [adminId, team.id]);
+    await addAccount('only-global', { login: 200, admin: true });
+
+    const report = await InactivityService.report();
+    expect(usernames(report)).toEqual(['only-global', 'team-admin']);
+    expect(report.rows.find((r) => r.username === 'team-admin'))
+      .toMatchObject({ role: 'Team admin', team: 'Team A', limit_days: 183, note: '' });
+    expect(report.rows.find((r) => r.username === 'only-global'))
+      .toMatchObject({ suspend_on: '', note: 'Last Global Manager: never suspended' });
+  });
+});

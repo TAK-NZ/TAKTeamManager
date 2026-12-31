@@ -1,4 +1,5 @@
 const express = require('express');
+const { stringify: stringifyCsv } = require('csv-stringify/sync');
 const { body, validationResult } = require('express-validator');
 const { authenticateToken } = require('../middleware/auth');
 const authorize = require('../middleware/authorize');
@@ -33,6 +34,7 @@ const { fetchWithTimeout } = require('../utils/fetchWithTimeout');
 // destructure.
 const AccountLifecycleService = require('../services/AccountLifecycleService');
 const MfaResetService = require('../services/MfaResetService');
+const InactivityService = require('../services/InactivityService');
 const { deriveActivationStatus } = require('../utils/activationStatus');
 const {
   AccountAlreadySuspendedError,
@@ -152,6 +154,29 @@ router.get('/count', authenticateToken, authorize, async (req, res) => {
   } catch (error) {
     getLogger().error({ err: error }, 'Failed to get user count');
     res.status(500).json({ error: 'Failed to get user count' });
+  }
+});
+
+// Accounts that have been reminded about inactivity or are due a reminder, as a CSV download. Global_Manager only (the
+// permission is in no role default). Read-only, and available whether or not suspension is switched on.
+router.get('/inactivity-report', authenticateToken, authorize, async (req, res) => {
+  try {
+    const report = await InactivityService.report();
+    if (report.problems) {
+      return res.status(503).json({ error: report.problems.join('. ') });
+    }
+    const csv = stringifyCsv(report.rows, {
+      header: true,
+      columns: InactivityService.REPORT_COLUMNS,
+      // Names and team names are typed by people: stop a spreadsheet reading one as a formula
+      escape_formulas: true
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="inactive-accounts.csv"');
+    res.send(csv);
+  } catch (error) {
+    getLogger().error({ err: error }, 'Failed to build the inactive-accounts report');
+    res.status(500).json({ error: 'Failed to build the inactive-accounts report' });
   }
 });
 

@@ -5,6 +5,7 @@ const { createLogger } = require('../config/logger');
 const { normaliseAuthentikEmail } = require('../utils/authentikEmail');
 const { isIgnoredAuthentikUsername } = require('../config/authentikSyncIgnore');
 const EventPublisher = require('./EventPublisher');
+const { HEARTBEATS, recordHeartbeat } = require('./jobHeartbeat');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
 const { selectRegionGroupUpdates } = require('../utils/regionGroupName');
 const { selectGroupDescriptionDrift } = require('../utils/groupDescriptionDrift');
@@ -222,6 +223,10 @@ class AuthentikSyncService {
         ['success', syncedCount, sweepSkippedMessage, 'user_sync']
       );
 
+      // A partial fetch leaves some sign-in dates stale, so it does not count as current data
+      if (fetchComplete) {
+        await recordHeartbeat(HEARTBEATS.AUTHENTIK_SYNC, db);
+      }
       this.lastSync = new Date();
       logger.info({ syncedCount }, 'Authentik user sync completed successfully');
 
