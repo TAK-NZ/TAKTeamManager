@@ -258,11 +258,14 @@ class InactivityService {
   }
 
   /**
-   * The accounts that have been reminded or are due a reminder, soonest suspension first. Read-only.
+   * The accounts that have been reminded or are due a reminder, soonest suspension first, with the last Global Manager
+   * (never suspended) at the end. Read-only, and the same whether or not suspension is switched on: with it off,
+   * `suspendOn` is the date each account would get if it were switched on now.
    *
-   * @returns {Promise<{problems: string[]}|{rows: object[]}>} `problems` when the report would not be true.
+   * @returns {Promise<{problems: string[]}|{accounts: object[], settings: object}>} `problems` when a list would not be
+   *   true.
    */
-  static async report({ db = pool, now = new Date() } = {}) {
+  static async list({ db = pool, now = new Date() } = {}) {
     const settings = getInactivitySettings();
     if (!settings) return { problems: ['The inactive-account limits and reminder days are not configured'] };
     const problems = await InactivityService.dataProblems({ db, now });
@@ -271,30 +274,58 @@ class InactivityService {
     const evaluated = await InactivityService.evaluate({ db, now, settings });
     const activeGlobalManagers = evaluated.filter((e) => e.account.is_global_manager).length;
 
-    const rows = evaluated
+    const accounts = evaluated
       .filter((e) => e.decision.action === 'remind' || e.decision.action === 'suspend'
         || (e.decision.action === 'none' && e.notice))
       .map(({ account, activityAt, limitDays, notice, decision }) => {
         const lastGlobalManager = account.is_global_manager && activeGlobalManagers === 1;
         const reminded = notice && !(decision.action === 'remind' && decision.first);
         return {
+          userId: account.id,
           username: account.username,
-          first_name: account.first_name ?? '',
-          last_name: account.last_name ?? '',
+          firstName: account.first_name ?? '',
+          lastName: account.last_name ?? '',
           team: account.team_name ?? '',
           role: account.is_global_manager ? 'Global Manager' : account.is_team_admin ? 'Team admin' : 'User',
-          last_sign_in: isoDay(account.last_login),
-          last_device_connection: isoDay(account.device_last_seen_at),
-          last_activity: isoDay(activityAt),
-          limit_days: limitDays,
-          suspend_on: lastGlobalManager ? '' : isoDay(decision.suspendOn ?? notice.suspendOn),
-          last_reminder_days_before: reminded ? notice.lastTier : '',
-          note: lastGlobalManager ? 'Last Global Manager: never suspended' : ''
+          lastSignIn: account.last_login ?? null,
+          lastDeviceConnection: account.device_last_seen_at ?? null,
+          lastActivity: activityAt,
+          limitDays,
+          suspendOn: lastGlobalManager ? null : (decision.suspendOn ?? notice.suspendOn),
+          reminderSentDaysBefore: reminded && !lastGlobalManager ? notice.lastTier : null,
+          lastGlobalManager
         };
       })
-      .sort((a, b) => (a.suspend_on || '9999').localeCompare(b.suspend_on || '9999'));
+      .sort((a, b) => (a.suspendOn?.getTime() ?? Infinity) - (b.suspendOn?.getTime() ?? Infinity));
 
-    return { rows };
+    return { accounts, settings };
+  }
+
+  /**
+   * `list()` as the rows of the CSV download.
+   *
+   * @returns {Promise<{problems: string[]}|{rows: object[]}>}
+   */
+  static async report(options) {
+    const result = await InactivityService.list(options);
+    if (result.problems) return result;
+
+    return {
+      rows: result.accounts.map((a) => ({
+        username: a.username,
+        first_name: a.firstName,
+        last_name: a.lastName,
+        team: a.team,
+        role: a.role,
+        last_sign_in: isoDay(a.lastSignIn),
+        last_device_connection: isoDay(a.lastDeviceConnection),
+        last_activity: isoDay(a.lastActivity),
+        limit_days: a.limitDays,
+        suspend_on: isoDay(a.suspendOn),
+        last_reminder_days_before: a.reminderSentDaysBefore ?? '',
+        note: a.lastGlobalManager ? 'Last Global Manager: never suspended' : ''
+      }))
+    };
   }
 }
 

@@ -1,11 +1,12 @@
 /**
- * GET /api/users/inactivity-report: who may download it (through the real permission registry and authorization
+ * GET /api/users/inactivity and /inactivity-report: who may read them (through the real permission registry and authorization
  * middleware) and what it sends.
  */
 const express = require('express');
 const request = require('supertest');
 
 jest.mock('../services/InactivityService', () => ({
+  list: jest.fn(),
   report: jest.fn(),
   REPORT_COLUMNS: ['username', 'first_name', 'suspend_on']
 }));
@@ -49,4 +50,40 @@ it('says why when the report would not be true', async () => {
   const response = await get(true);
   expect(response.status).toBe(503);
   expect(response.body).toEqual({ error: 'Device management is off' });
+});
+
+describe('GET /api/users/inactivity', () => {
+  const list = (global, query = '') => request(app).get(`/api/users/inactivity${query}`).set('x-test-global', String(global));
+  const settings = { userDays: 365, adminDays: 183, reminderDays: [60, 30, 7] };
+  const accounts = [{ username: 'one' }, { username: 'two' }, { username: 'three' }];
+
+  beforeEach(() => {
+    InactivityService.list.mockReset();
+    delete process.env.INACTIVITY_SUSPENSION_ENABLED;
+  });
+
+  it('is refused to anyone but a Global_Manager', async () => {
+    expect((await list(false)).status).toBe(403);
+    expect(InactivityService.list).not.toHaveBeenCalled();
+  });
+
+  it('pages the accounts and says whether suspension is on', async () => {
+    InactivityService.list.mockResolvedValue({ accounts, settings });
+    const response = await list(true, '?page=2&pageSize=2');
+    expect(response.body).toEqual({
+      suspensionEnabled: false,
+      settings,
+      accounts: [{ username: 'three' }],
+      pagination: { page: 2, pageSize: 2, total: 3 }
+    });
+    process.env.INACTIVITY_SUSPENSION_ENABLED = 'true';
+    expect((await list(true)).body.suspensionEnabled).toBe(true);
+  });
+
+  it('says why when the list would not be true', async () => {
+    InactivityService.list.mockResolvedValue({ problems: ['Device management is off'] });
+    const response = await list(true);
+    expect(response.status).toBe(503);
+    expect(response.body.problems).toEqual(['Device management is off']);
+  });
 });

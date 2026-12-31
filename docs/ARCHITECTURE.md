@@ -128,7 +128,7 @@ With `INACTIVITY_SUSPENSION_ENABLED=true` the Sync_Worker reminds, then suspends
 - **Safeguards:** nothing is sent or suspended unless the Authentik sync and the connection poll have both succeeded in the last two hours (`job_heartbeats`) and device management is on. Team devices and `AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES` accounts are left out.
 - **Suspension** is the ordinary one, so certificates are revoked (when revocation is armed). An admin unsuspends as usual, which restarts the clock; devices are then enrolled again. The audit log records `user.inactivity_suspended`.
 
-**Report.** A Global Manager can download who is due, at any time and with the switch off, from `GET /api/users/inactivity-report` (CSV). Check it before switching the feature on. Device connections only go back as far as TAK Server's own history did when Team Manager first read it.
+**Who is due.** A Global Manager can see the list at any time, with the switch off too, on the Admin page's **Inactive** tab (`GET /api/users/inactivity`, paged) and download it as CSV (`GET /api/users/inactivity-report`). Check it before switching the feature on. Device connections only go back as far as TAK Server's own history did when Team Manager first read it.
 
 ## Certificate Expiry Notifications (optional)
 

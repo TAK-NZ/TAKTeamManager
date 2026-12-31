@@ -16,7 +16,8 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 ### v2026.12.16
 
 - :tada: Accounts with no recent activity can be reminded and then suspended. Activity is the latest of the last sign-in, the last TAK Server connection of the person's devices, and the day the account was created or unsuspended. Ordinary users have 365 days, team admins and Global Managers 183; reminders go out 60, 30 and 7 days before suspension, and team admins are told with the second. Off by default: `--context inactivitySuspensionEnabled=true`, or `app.inactivitySuspension.enabled` in `cdk.json`
-- :tada: A Global Manager can download a CSV of the accounts that are due, from `GET /api/users/inactivity-report`
+- :tada: The Admin page has an **Inactive** tab listing the accounts that are due, with a CSV download (Global Manager only). It works with suspension off, showing what would happen
+- :bug: The Admin page's tabs wrap onto a second line instead of running off the edge at mid widths
 - :white_check_mark: Tests: the rules, the settings, the report route and its permission, the CDK wiring, and against a real Postgres the reminders, the suspension, unsuspending and the last Global Manager
 - :pencil2: `docs/ARCHITECTURE.md` and `docs/PARAMETERS.md` describe the rules and settings
 

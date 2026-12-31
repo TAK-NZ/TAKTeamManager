@@ -35,6 +35,7 @@ const { fetchWithTimeout } = require('../utils/fetchWithTimeout');
 const AccountLifecycleService = require('../services/AccountLifecycleService');
 const MfaResetService = require('../services/MfaResetService');
 const InactivityService = require('../services/InactivityService');
+const { isInactivitySuspensionEnabled } = require('../config/inactivity');
 const { deriveActivationStatus } = require('../utils/activationStatus');
 const {
   AccountAlreadySuspendedError,
@@ -157,8 +158,28 @@ router.get('/count', authenticateToken, authorize, async (req, res) => {
   }
 });
 
-// Accounts that have been reminded about inactivity or are due a reminder, as a CSV download. Global_Manager only (the
-// permission is in no role default). Read-only, and available whether or not suspension is switched on.
+// Accounts that have been reminded about inactivity or are due a reminder. Global_Manager only (the permission is in no
+// role default). Read-only, and available whether or not suspension is switched on. The list the Admin page shows, then
+// the same as a CSV download.
+router.get('/inactivity', authenticateToken, authorize, paginationParams, async (req, res) => {
+  try {
+    const result = await InactivityService.list();
+    if (result.problems) {
+      return res.status(503).json({ error: result.problems.join('. '), problems: result.problems });
+    }
+    const { page, pageSize, offset } = req.pagination;
+    res.json({
+      suspensionEnabled: isInactivitySuspensionEnabled(),
+      settings: result.settings,
+      accounts: result.accounts.slice(offset, offset + pageSize),
+      pagination: { page, pageSize, total: result.accounts.length }
+    });
+  } catch (error) {
+    getLogger().error({ err: error }, 'Failed to list inactive accounts');
+    res.status(500).json({ error: 'Failed to list inactive accounts' });
+  }
+});
+
 router.get('/inactivity-report', authenticateToken, authorize, async (req, res) => {
   try {
     const report = await InactivityService.report();

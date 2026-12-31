@@ -292,6 +292,10 @@ export const usersAPI = {
   // Bugfix (Admin page's inaccurate "Total Users" stat): an exact,
   // unpaginated count excluding ignored-prefix accounts and Team_Owned_Devices.
   getCount: () => api.get('/users/count'),
+  // Accounts due a reminder or suspension for inactivity (Global_Manager-only): one page of them, and the address of
+  // the same list as a CSV, which the browser downloads directly.
+  getInactive: (params = {}) => api.get('/users/inactivity', { params: stripEmptyParams(params) }),
+  buildInactivityReportUrl: () => joinBaseAndPath(validatedBase, '/api/users/inactivity-report'),
   getMe: () => api.get('/users/me'),
   search: (query) => api.get(`/users/search?q=${query}`),
   getAvailable: (search) => api.get(`/users/available${search ? `?search=${encodeURIComponent(search)}` : ''}`),
