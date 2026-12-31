@@ -20,6 +20,7 @@ const {
 } = require('../../database/testHelpers/throwawayDatabase');
 const pool = require('../config/database');
 const InactivityService = require('./InactivityService');
+const AccountLifecycleService = require('./AccountLifecycleService');
 const { recordHeartbeat, HEARTBEATS } = require('./jobHeartbeat');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -110,6 +111,15 @@ describe('InactivityService.report', () => {
     expect(usernames(await InactivityService.report())).toEqual(['feed-owner']);
   });
 
+  it('names days in the deployment time zone, as the emails do', async () => {
+    await current();
+    const id = await addAccount('member', { login: 400 });
+    // 11:30 UTC on 1 March is already 2 March in New Zealand
+    await pool.query(`UPDATE user_cache SET last_login = '2025-03-01 11:30:00' WHERE username = 'member'`);
+    await pool.query(`UPDATE users SET created_at = '2024-01-01' WHERE id = $1`, [id]);
+    expect((await InactivityService.report()).rows[0]).toMatchObject({ last_sign_in: '2025-03-02' });
+  });
+
   it('leaves out team devices, service accounts and accounts that are not active', async () => {
     await current();
     await addAccount('a-device', { teamDevice: true });
@@ -192,10 +202,10 @@ describe('InactivityService.run', () => {
     await addAccount('member', { login: 400 });
     failFor = 'member@example.org';
     await current();
-    expect(await run()).toEqual({ reminded: 0, failed: 1 });
+    expect(await run()).toEqual({ reminded: 0, suspended: 0, failed: 1 });
     expect(await notices()).toEqual([]);
     failFor = null;
-    expect(await run()).toEqual({ reminded: 1, failed: 0 });
+    expect(await run()).toEqual({ reminded: 1, suspended: 0, failed: 0 });
   });
 
   it('forgets the notice once the person signs in or connects', async () => {
@@ -221,5 +231,52 @@ describe('InactivityService.run', () => {
       `SELECT subject_template, body_template FROM email_templates WHERE template_key = 'inactivity_reminder'`);
     const placeholders = (rows[0].subject_template + rows[0].body_template).match(/\{\{\w+\}\}/g);
     expect(placeholders.map((p) => p.slice(2, -2)).filter((name) => !sent[0].variables[name])).toEqual([]);
+  });
+});
+
+describe('InactivityService.run suspending', () => {
+  const mailer = { sendEmail: async () => {} };
+  const later = (days) => new Date(Date.now() + days * DAY_MS);
+  const runAt = async (days) => {
+    await current();
+    await pool.query('UPDATE job_heartbeats SET last_success_at = $1', [later(days)]);
+    return InactivityService.run({ mailer, now: later(days) });
+  };
+  const status = async (id) => (await pool.query('SELECT account_status FROM users WHERE id = $1', [id])).rows[0].account_status;
+
+  beforeAll(() => {
+    // Suspension calls Authentik after it commits; there is none here
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [], pagination: {} }) });
+  });
+
+  it('suspends on the date, audits why, and does not suspend again after an unsuspend', async () => {
+    const id = await addAccount('member', { login: 400 });
+    for (const day of [0, 30, 53]) await runAt(day);
+    expect(await status(id)).toBe('active');
+
+    expect(await runAt(61)).toMatchObject({ suspended: 1, failed: 0 });
+    expect(await status(id)).toBe('suspended');
+    const audit = await pool.query(
+      `SELECT user_id FROM audit_logs WHERE action = 'user.inactivity_suspended' AND resource_id = $1`, [id]);
+    expect(audit.rows).toEqual([{ user_id: null }]);
+    const revoke = await pool.query(`SELECT 1 FROM sync_operations WHERE operation_type = 'revoke_tak_certificates'`);
+    expect(revoke.rows).toHaveLength(1);
+
+    await AccountLifecycleService.unsuspendAccount(id, { userId: null });
+    expect(await runAt(62)).toEqual({ reminded: 0, suspended: 0, failed: 0 });
+    expect(await status(id)).toBe('active');
+  });
+
+  it('suspends nobody on the first run, however long they have been inactive', async () => {
+    const id = await addAccount('long-gone', { login: 3000, created: 4000 });
+    expect(await runAt(0)).toEqual({ reminded: 1, suspended: 0, failed: 0 });
+    expect(await status(id)).toBe('active');
+  });
+
+  it('never suspends the last Global Manager', async () => {
+    const first = await addAccount('global-one', { login: 400, admin: true });
+    const second = await addAccount('global-two', { login: 400, admin: true });
+    for (const day of [0, 30, 53, 61, 62]) await runAt(day);
+    expect([await status(first), await status(second)].sort()).toEqual(['active', 'suspended']);
   });
 });

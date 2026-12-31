@@ -12,6 +12,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { ContextEnvironmentConfig } from '../stack-config';
 import { DATABASE_CONSTANTS, TAK_SERVER_CONSTANTS } from '../utils/constants';
 import { resolveCpuArchitecture, toRuntimePlatform } from '../utils/cpu-architecture';
+import { inactivityEnvironment } from '../utils/inactivity';
 
 /**
  * The Sync_Worker's own health server listens here (see
@@ -230,6 +231,8 @@ export class SyncWorkerService extends Construct {
       AUTHENTIK_API_TOKEN: ecs.Secret.fromSecretsManager(props.authentikTeamManagerTokenSecret),
       AUTHENTIK_CLIENT_SECRET: ecs.Secret.fromSecretsManager(props.oidcClientSecret)
     };
+
+    Object.assign(environment, inactivityEnvironment(props.envConfig.app.inactivitySuspension));
 
     if (props.offlineMapsEnabled && props.mapDownloadsBucket) {
       environment.OFFLINE_MAPS_S3_BUCKET = props.mapDownloadsBucket.bucketName;

@@ -97,7 +97,11 @@ export function applyContextOverrides(
       ...baseConfig.app,
       deviceManagementEnabled: contextBoolean(app, 'deviceManagementEnabled', baseConfig.app.deviceManagementEnabled),
       offlineMapsEnabled: contextBoolean(app, 'offlineMapsEnabled', baseConfig.app.offlineMapsEnabled),
-      cloudtakSessionsEnabled: contextBoolean(app, 'cloudtakSessionsEnabled', baseConfig.app.cloudtakSessionsEnabled ?? false)
+      cloudtakSessionsEnabled: contextBoolean(app, 'cloudtakSessionsEnabled', baseConfig.app.cloudtakSessionsEnabled ?? false),
+      inactivitySuspension: {
+        ...baseConfig.app.inactivitySuspension,
+        enabled: contextBoolean(app, 'inactivitySuspensionEnabled', baseConfig.app.inactivitySuspension?.enabled ?? false)
+      }
     },
     waf: applyWafOverrides(app, baseConfig.waf),
     general: {

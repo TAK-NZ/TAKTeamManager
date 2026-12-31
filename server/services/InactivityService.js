@@ -17,6 +17,8 @@
 const pool = require('../config/database');
 const logger = require('../config/logger').createLogger('InactivityService');
 const EmailService = require('./EmailService');
+const AccountLifecycleService = require('./AccountLifecycleService');
+const { writeAuditLog } = require('../utils/auditLog');
 const { isDeviceMgmtEnabled } = require('../config/deviceMgmt');
 const { isIgnoredAuthentikUsername } = require('../config/authentikSyncIgnore');
 const { getInactivitySettings } = require('../config/inactivity');
@@ -78,10 +80,19 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** Emails and the report name the same calendar day: the deployment's, not UTC's. */
+const timeZone = () => process.env.DIGEST_TIMEZONE || 'Pacific/Auckland';
+
 function formatDate(date) {
-  return new Intl.DateTimeFormat('en-NZ', {
-    day: 'numeric', month: 'long', year: 'numeric', timeZone: process.env.DIGEST_TIMEZONE || 'Pacific/Auckland'
-  }).format(date);
+  return new Intl.DateTimeFormat('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: timeZone() })
+    .format(date);
+}
+
+/** `YYYY-MM-DD` for the report, or '' for no date. */
+function isoDay(value) {
+  if (!value) return '';
+  return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: timeZone() })
+    .format(new Date(value));
 }
 
 let defaultMailer = null;
@@ -92,13 +103,13 @@ function getMailer() {
 
 class InactivityService {
   /**
-   * One pass over every account: send the reminders that are due. Does nothing when the settings are incomplete or the
-   * activity data is not current.
+   * One pass over every account: send the reminders that are due, and suspend the accounts whose date has passed. Does
+   * nothing when the settings are incomplete or the activity data is not current.
    *
    * A notice is written only after its email has been handed to the mail server, so a send that fails is tried again on
    * the next pass and the account is not moved any closer to suspension by it.
    *
-   * @returns {Promise<{skipped: string[]}|{reminded: number, failed: number}>}
+   * @returns {Promise<{skipped: string[]}|{reminded: number, suspended: number, failed: number}>}
    */
   static async run({ db = pool, now = new Date(), mailer } = {}) {
     const settings = getInactivitySettings();
@@ -108,10 +119,10 @@ class InactivityService {
 
     const send = mailer ?? getMailer();
     const evaluated = await InactivityService.evaluate({ db, now, settings });
-    const activeGlobalManagers = evaluated.filter((e) => e.account.is_global_manager).length;
+    let activeGlobalManagers = evaluated.filter((e) => e.account.is_global_manager).length;
     // Team admins are told with the second reminder: by then the first one has not been acted on
     const adminTier = settings.reminderDays[1] ?? settings.reminderDays[0];
-    const result = { reminded: 0, failed: 0 };
+    const result = { reminded: 0, suspended: 0, failed: 0 };
     const tellAdmins = [];
 
     for (const { account, activityAt, notice, decision } of evaluated) {
@@ -136,6 +147,19 @@ class InactivityService {
           );
           result.reminded += 1;
           if (decision.tier === adminTier) tellAdmins.push({ account, suspendOn: decision.suspendOn });
+        } else if (!protectedAccount && decision.action === 'suspend') {
+          // No acting user: a null user_id is how the audit log records a system action
+          await AccountLifecycleService.suspendAccount(account.id, { userId: null });
+          result.suspended += 1;
+          if (account.is_global_manager) activeGlobalManagers -= 1;
+          await writeAuditLog({
+            userId: null,
+            action: 'user.inactivity_suspended',
+            resourceType: 'user',
+            resourceId: account.id,
+            details: { lastActivityAt: activityAt.toISOString(), remindedForSuspensionOn: notice.suspendOn.toISOString() }
+          });
+          await db.query('DELETE FROM inactivity_notices WHERE user_id = $1', [account.id]);
         }
       } catch (error) {
         result.failed += 1;
@@ -246,7 +270,6 @@ class InactivityService {
 
     const evaluated = await InactivityService.evaluate({ db, now, settings });
     const activeGlobalManagers = evaluated.filter((e) => e.account.is_global_manager).length;
-    const day = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
 
     const rows = evaluated
       .filter((e) => e.decision.action === 'remind' || e.decision.action === 'suspend'
@@ -260,11 +283,11 @@ class InactivityService {
           last_name: account.last_name ?? '',
           team: account.team_name ?? '',
           role: account.is_global_manager ? 'Global Manager' : account.is_team_admin ? 'Team admin' : 'User',
-          last_sign_in: day(account.last_login),
-          last_device_connection: day(account.device_last_seen_at),
-          last_activity: day(activityAt),
+          last_sign_in: isoDay(account.last_login),
+          last_device_connection: isoDay(account.device_last_seen_at),
+          last_activity: isoDay(activityAt),
           limit_days: limitDays,
-          suspend_on: lastGlobalManager ? '' : day(decision.suspendOn ?? notice.suspendOn),
+          suspend_on: lastGlobalManager ? '' : isoDay(decision.suspendOn ?? notice.suspendOn),
           last_reminder_days_before: reminded ? notice.lastTier : '',
           note: lastGlobalManager ? 'Last Global Manager: never suspended' : ''
         };

@@ -343,7 +343,8 @@ class AccountLifecycleService {
       authentikUserId = target.authentik_user_id;
 
       await client.query(
-        `UPDATE users SET account_status = 'active', is_active = true WHERE id = $1`,
+        // `reactivated_at` counts as activity, so an account suspended for inactivity is not suspended again
+        `UPDATE users SET account_status = 'active', is_active = true, reactivated_at = now() WHERE id = $1`,
         [targetUserId]
       );
       if (authentikUserId) {

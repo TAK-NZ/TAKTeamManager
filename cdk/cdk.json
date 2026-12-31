@@ -40,7 +40,13 @@
       "app": {
         "deviceManagementEnabled": true,
         "offlineMapsEnabled": true,
-        "cloudtakSessionsEnabled": true
+        "cloudtakSessionsEnabled": true,
+        "inactivitySuspension": {
+          "enabled": false,
+          "suspendAfterDays": 365,
+          "adminSuspendAfterDays": 183,
+          "reminderDays": [60, 30, 7]
+        }
       },
       "general": {
         "removalPolicy": "DESTROY",
@@ -86,7 +92,13 @@
       "app": {
         "deviceManagementEnabled": true,
         "offlineMapsEnabled": true,
-        "cloudtakSessionsEnabled": true
+        "cloudtakSessionsEnabled": true,
+        "inactivitySuspension": {
+          "enabled": false,
+          "suspendAfterDays": 365,
+          "adminSuspendAfterDays": 183,
+          "reminderDays": [60, 30, 7]
+        }
       },
       "general": {
         "removalPolicy": "RETAIN",

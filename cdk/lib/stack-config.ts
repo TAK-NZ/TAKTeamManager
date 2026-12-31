@@ -81,6 +81,20 @@ export interface ContextEnvironmentConfig {
      * deploy fails on the missing export. CLOUDTAK_URL still comes from the Part-2 S3 config file. Unset means off.
      */
     cloudtakSessionsEnabled?: boolean;
+    /**
+     * Reminding, then suspending, accounts with no recent activity. `enabled` arms the reminder emails and the
+     * suspension together; `--context inactivitySuspensionEnabled=true` switches it on for one deploy. The report of
+     * who is due works either way. Every value is required (`lib/utils/inactivity.ts`).
+     */
+    inactivitySuspension: {
+      enabled: boolean;
+      /** Days without activity before an ordinary user is suspended. */
+      suspendAfterDays: number;
+      /** The same for team admins and Global Managers. */
+      adminSuspendAfterDays: number;
+      /** How many days before the suspension date each reminder is sent. */
+      reminderDays: number[];
+    };
   };
 
   /**
