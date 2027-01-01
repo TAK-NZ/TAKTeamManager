@@ -43,7 +43,9 @@ import { DEFAULT_EXPIRY_WARNING_DAYS, setExpiryWarningDays } from '../utils/expi
 // component.
 
 vi.mock('../services/api', () => ({
-  usersAPI: { getMe: vi.fn() },
+  // The Sign-in methods card (its own tests are SignInMethods.test.jsx). A plain function, so that
+  // vi.clearAllMocks() leaves its empty answer in place.
+  usersAPI: { getMe: vi.fn(), getMyAuthenticators: () => Promise.resolve({ data: { methods: [] } }) },
   channelsAPI: { getDescriptions: vi.fn() },
   requestsAPI: { getPending: vi.fn() },
   configAPI: { getColorMappings: vi.fn(), getPublic: vi.fn() },

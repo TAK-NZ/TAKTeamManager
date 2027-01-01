@@ -297,6 +297,7 @@ export const usersAPI = {
   getInactive: (params = {}) => api.get('/users/inactivity', { params: stripEmptyParams(params) }),
   buildInactivityReportUrl: () => joinBaseAndPath(validatedBase, '/api/users/inactivity-report'),
   getMe: () => api.get('/users/me'),
+  getMyAuthenticators: () => api.get('/users/me/authenticators'),
   search: (query) => api.get(`/users/search?q=${query}`),
   getAvailable: (search) => api.get(`/users/available${search ? `?search=${encodeURIComponent(search)}` : ''}`),
   // `callsignSuffix` is optional: omitted (or empty) lets the server compute
