@@ -13,12 +13,17 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
-### v2026.12.19
+### v2026.12.20
 
 - :tada: Overseas deployments: a Deployments page for creating `Overseas - <Country>` channels, inviting organisations and adding their people, with the eleven Pacific countries as standing channels. Off by default (`DEPLOYMENT_CHANNELS_ENABLED`, `app.deploymentChannels.enabled` in cdk.json).
 - :tada: Members and organisations can ask to join a deployment; the right admin approves on the Tasks page or the deployment's page.
 - :tada: Temporary deployments end on their end date, with reminders to the owner 14 and 3 days before.
 - :tada: Once a year, organisations on a standing channel are emailed their list of people to check.
+
+### v2026.12.19
+
+- :bug: The inactive-account list counts the day Team Manager made an account's record only when the account has no sign-in, device connection or unsuspension. Counting it always hid every account whose record was newer than the limit
+- :white_check_mark: A real-Postgres test with records newer than the activity
 
 ### v2026.12.18
 

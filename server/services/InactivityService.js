@@ -4,8 +4,9 @@
  * Inactive accounts: who is due, and why.
  *
  * Activity is the latest of the person's last sign-in (mirrored from Authentik into `user_cache.last_login`), the last
- * TAK Server connection of any of their devices, and the day the account was created or last unsuspended. A certificate
- * connection does not update the sign-in date, so both are needed.
+ * TAK Server connection of any of their devices, and the day the account was last unsuspended. A certificate connection
+ * does not update the sign-in date, so both are needed. `users.created_at` counts only for an account with none of the
+ * three: it is when Team Manager made its record, which can be long after the account itself was made and used.
  *
  * An `(ETL)` certificate counts only when it is named after the person (CloudTAK's own login certificate can carry that
  * suffix); any other is a data feed, which must not keep an account active.
@@ -243,7 +244,7 @@ class InactivityService {
     return accounts.map((row) => {
       // A device connected right now is activity now, whatever time TAK Server last reported for it
       const deviceAt = row.device_connected ? now : row.device_last_seen_at;
-      const activityAt = latestDate(row.last_login, deviceAt, row.created_at, row.reactivated_at) ?? now;
+      const activityAt = latestDate(row.last_login, deviceAt, row.reactivated_at) ?? latestDate(row.created_at) ?? now;
       const limitDays = row.is_global_manager || row.is_team_admin ? settings.adminDays : settings.userDays;
       const notice = row.notice_suspend_on
         ? {
