@@ -230,13 +230,13 @@ export default function Layout({ children, user }) {
         promises.push(adminAPI.getOrgInterest({ status: 'pending' }))
       }
 
-      // Requests to join a deployment (a 404 while that feature is off reads as zero).
+      // Requests to join a deployment (a 404 while that feature is off reads as zero). Settled together with the
+      // others: awaiting it on its own would leave their rejections unhandled meanwhile.
       const deploymentRequests = isManager ? (async () => deploymentsAPI.requests())() : Promise.resolve(null)
-      const [deploymentResult] = await Promise.allSettled([deploymentRequests])
+      const [[myDevicesResult, callsignStatusResult, accessRequestsResult, orgInterestResult], [deploymentResult]] =
+        await Promise.all([Promise.allSettled(promises), Promise.allSettled([deploymentRequests])]);
       const deploymentRequestCount =
         deploymentResult.status === 'fulfilled' ? deploymentResult.value?.data?.requests?.length || 0 : 0
-      const [myDevicesResult, callsignStatusResult, accessRequestsResult, orgInterestResult] =
-        await Promise.allSettled(promises);
 
       const ownRenewalCount =
         myDevicesResult.status === 'fulfilled'

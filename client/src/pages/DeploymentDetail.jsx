@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { ArrowLeftIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { deploymentsAPI } from '../services/api'
@@ -108,6 +108,7 @@ function EditDialog({ deployment, organisations, onSave, onClose }) {
 /** One deployment, for Global Managers and the admins of participating organisations. */
 export default function DeploymentDetail() {
   const { deploymentId } = useParams()
+  const navigate = useNavigate()
   const [deployment, setDeployment] = useState(null)
   const [missing, setMissing] = useState(false)
   const [dialog, setDialog] = useState(null)
@@ -141,6 +142,17 @@ export default function DeploymentDetail() {
       setDialog({ ...next, data: (await loader()).data })
     } catch (error) {
       toast.error(errorText(error, 'Could not load the list'))
+    }
+  }
+
+  // Ending removes every organisation, so this page is no longer the viewer's to see: go back to the list.
+  const end = async () => {
+    try {
+      await deploymentsAPI.end(deployment.id)
+      toast.success('Deployment ended')
+      navigate('/deployments')
+    } catch (error) {
+      toast.error(errorText(error, 'The change failed'))
     }
   }
 
@@ -304,7 +316,7 @@ export default function DeploymentDetail() {
           title="End deployment"
           confirmLabel="End deployment"
           onClose={() => setDialog(null)}
-          onConfirm={() => run(() => deploymentsAPI.end(deployment.id), 'Deployment ended')}
+          onConfirm={end}
         >
           Everyone loses {deployment.name} now. Creating a deployment for this country again starts with nobody on it.
         </Confirm>
