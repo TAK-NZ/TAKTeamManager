@@ -21,13 +21,14 @@ const typeColumn = { header: 'Type', cell: (d) => <TypeBadge deployment={d} /> }
 const ownerColumn = { header: 'Owner', cell: ownerName }
 const endsColumn = { header: 'Ends', cell: (d) => <EndDate deployment={d} /> }
 
-/** Why there is no Leave button. Only someone who asked to join may leave. */
-function stayReason(deployment, isOrgAdmin) {
+/** Why there is no Leave button. Only someone who asked to join, or added themselves, may leave. */
+function stayReason(deployment, { isOrgAdmin, isGlobalManager }) {
   if (isOrgAdmin) return "You manage your organisation's people. Open the deployment to change who is on it."
+  if (isGlobalManager) return 'As a Global Manager you can change who is on it: choose Manage under All deployments.'
   const reason = {
     team: `Your team ${deployment.stayTeam} was added, so your organisation's admin decides who is on this channel.`,
     organisation: "Your whole organisation was added, so its admin decides who is on this channel.",
-    added: "Your organisation's admin added you, so only they can take you off."
+    added: 'An administrator added you, so only an administrator can take you off.'
   }[deployment.stayReason]
   return `${reason} You can switch the channel off in your TAK app.`
 }
@@ -165,9 +166,9 @@ export default function Deployments() {
                 ) : (
                   <>
                     {/* A phone has no room beside an icon, and nothing to hover with: say it there. */}
-                    <p className="sm:hidden text-xs text-gray-500 dark:text-gray-400">{stayReason(d, data.isOrgAdmin)}</p>
+                    <p className="sm:hidden text-xs text-gray-500 dark:text-gray-400">{stayReason(d, data)}</p>
                     <span className="hidden sm:inline-block text-left">
-                      <InfoTooltip side="left" label={`Why you cannot leave ${d.name}`} text={stayReason(d, data.isOrgAdmin)} />
+                      <InfoTooltip side="left" label={`Why you cannot leave ${d.name}`} text={stayReason(d, data)} />
                     </span>
                   </>
                 )

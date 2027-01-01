@@ -45,7 +45,8 @@ async function coverageOfUser(userId, db = pool) {
   const result = await db.query(
     `${coverageCte('AND tm.user_id = $1')}
      SELECT covered.deployment_id, covered.organisation_id, covered.addition_id, covered.via_team_id,
-            t.name AS via_team_name, a.requested, d.group_id
+            t.name AS via_team_name, a.requested,
+            a.added_by = covered.user_id AS self_added, d.group_id
      FROM covered
      JOIN deployments d ON d.id = covered.deployment_id
      JOIN deployment_additions a ON a.id = covered.addition_id
