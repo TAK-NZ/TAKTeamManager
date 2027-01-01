@@ -654,7 +654,28 @@ Object.assign(routes, {
   'GET /api/deployments/requests': ['deployment:read'],
   'POST /api/deployments/:deploymentId/requests': ['deployment:read'],
   'POST /api/deployments/requests/:requestId/approve': ['deployment:request:decide'],
-  'POST /api/deployments/requests/:requestId/decline': ['deployment:request:decide']
+  'POST /api/deployments/requests/:requestId/decline': ['deployment:request:decide'],
+
+  // Joint channels (server/routes/jointChannels.js), all 404 while JOINT_CHANNELS_ENABLED is off.
+  // 'joint_channel:read' is held by everyone: each response is built for the viewer. Every route naming a channel needs
+  // 'joint_channel:access', which answers 404 to anyone the channel does not exist for; who may then change what is
+  // decided in JointChannelService. 'joint_channel:decide' likewise answers 404.
+  'GET /api/joint-channels': ['joint_channel:read'],
+  'GET /api/joint-channels/nav': ['joint_channel:read'],
+  'GET /api/joint-channels/approvals': ['joint_channel:read'],
+  'GET /api/joint-channels/options': ['joint_channel:create'],
+  'POST /api/joint-channels': ['joint_channel:create'],
+  'POST /api/joint-channels/approvals/:invitationId/approve': ['joint_channel:decide'],
+  'POST /api/joint-channels/approvals/:invitationId/decline': ['joint_channel:decide'],
+  'GET /api/joint-channels/:channelId': ['joint_channel:access'],
+  'GET /api/joint-channels/:channelId/candidates': ['joint_channel:access'],
+  'PATCH /api/joint-channels/:channelId': ['joint_channel:access'],
+  'POST /api/joint-channels/:channelId/end': ['joint_channel:access'],
+  'POST /api/joint-channels/:channelId/invitations': ['joint_channel:access'],
+  'DELETE /api/joint-channels/:channelId/invitations/:invitationId': ['joint_channel:access'],
+  'DELETE /api/joint-channels/:channelId/organisations/:teamId': ['joint_channel:access'],
+  'POST /api/joint-channels/:channelId/additions': ['joint_channel:access'],
+  'DELETE /api/joint-channels/:channelId/additions/:additionId': ['joint_channel:access']
 });
 
 const roleDefaults = {
@@ -680,6 +701,7 @@ const roleDefaults = {
     'team:read:own',
     'channel:read',
     'deployment:read',
+    'joint_channel:read',
     'global_channel:read',
     'request:read',
     'device:manage',
