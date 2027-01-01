@@ -1,14 +1,15 @@
 import { SHOW_TAK_ROLE } from '../utils/takRoleVisibility'
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { UsersIcon, UserGroupIcon, RadioIcon, ClipboardDocumentListIcon, ArrowUpRightIcon, ArrowDownLeftIcon, ArrowsRightLeftIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon, InformationCircleIcon, FolderIcon, FolderOpenIcon, ChevronRightIcon as ChevronRightSmall, ChevronDownIcon, ChevronUpIcon, SignalIcon, IdentificationIcon, DevicePhoneMobileIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline'
-// Bugfix (top-level folder icons): the five recognized top-level channel
+import { UsersIcon, UserGroupIcon, RadioIcon, ClipboardDocumentListIcon, ArrowUpRightIcon, ArrowDownLeftIcon, ArrowsRightLeftIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon, InformationCircleIcon, FolderIcon, FolderOpenIcon, ChevronRightIcon as ChevronRightSmall, ChevronDownIcon, ChevronUpIcon, SignalIcon, IdentificationIcon, DevicePhoneMobileIcon, ArrowDownTrayIcon, GlobeAsiaAustraliaIcon } from '@heroicons/react/24/outline'
+// Bugfix (top-level folder icons): the recognized top-level channel
 // folders get a symbol naming what they actually are, rather than the
 // generic FolderIcon/FolderOpenIcon every other folder still uses.
 // Broadcast/Response/Coordination/XtraTools mirror GlobalChannels.jsx's own section
 // icons EXACTLY (RadioIcon stays heroicons there too, per that page's own
 // "leave as is" -- see the comment on CHANNEL_TABS in GlobalChannels.jsx);
-// Teams mirrors Layout.jsx's "Orgs & Teams" nav icon. None of the five has
+// Teams mirrors Layout.jsx's "Orgs & Teams" nav icon and Overseas (deployment
+// channels) its "Deployments" one. None of them has
 // an open/closed pair the way FolderIcon/FolderOpenIcon do, so one icon is
 // used regardless of expanded state -- matching how GlobalChannels' own
 // section headers render these same icons (never swapped on toggle).
@@ -42,19 +43,21 @@ import { startVisibilityPausedRefresh } from '../utils/visibilityPausedRefresh'
 // server can produce for a Team/Broadcast/Region channel's group name, once
 // `tak_` and any category/tier prefix are stripped -- 'Teams'
 // (`Team.createTeamChannel`), 'Broadcast'/'XtraTools'
-// (`BCH_CHANNEL_CATEGORY_PREFIX`, server/config/constants.js), and
-// 'Response'/'Coordination' (`REGION_CHANNEL_TIER_PREFIX`, same file). A folder
+// (`BCH_CHANNEL_CATEGORY_PREFIX`, server/config/constants.js),
+// 'Response'/'Coordination' (`REGION_CHANNEL_TIER_PREFIX`, same file) and
+// 'Overseas' (`DEPLOYMENT_CHANNEL_PREFIX`, server/config/deployments.js). A folder
 // name not in this map (a plain team/region name with no recognized
 // prefix, e.g. a literal Region name before tiering existed, or any other
 // ad-hoc top-level group) keeps the existing generic FolderIcon/
-// FolderOpenIcon -- this only replaces the symbol for the five names the
+// FolderOpenIcon -- this only replaces the symbol for the names the
 // server is actually known to produce at the top level.
 const TOP_LEVEL_FOLDER_ICONS = Object.freeze({
   Teams: UserGroupIcon,
   Broadcast: RadioIcon,
   Response: IconUrgent,
   Coordination: IconUsersGroup,
-  XtraTools: IconTool
+  XtraTools: IconTool,
+  Overseas: GlobeAsiaAustraliaIcon
 })
 
 /**
