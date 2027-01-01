@@ -9,7 +9,12 @@ const pool = require('../config/database');
 const EventPublisher = require('../services/EventPublisher');
 const { REGION_CHANNEL_TIER_PREFIX, BCH_CHANNEL_CATEGORY_PREFIX } = require('../config/constants');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
+const { isDeploymentChannelsEnabled } = require('../config/deployments');
+const { groupName: deploymentGroupName } = require('../utils/deploymentRules');
+const { LOCATION_SHARING_DESCRIPTION_SUFFIX } = require('../config/constants');
 const router = express.Router();
+
+const NOT_A_TEAM_MEMBER_ERROR = 'Only members of this team can be added to its channels';
 
 // Get channel descriptions for user's groups
 //
@@ -123,6 +128,18 @@ router.get('/descriptions', authenticateToken, authorize, async (req, res) => {
       .map(([tier, prefixValue]) => ({ kind: 'region', key: tier, prefix: `${prefixValue}${separator}` }));
     const allPrefixes = [...categoryPrefixes, ...tierPrefixes].sort((a, b) => b.prefix.length - a.prefix.length);
 
+    // Overseas deployment groups have no team or global channel row; match them by group name.
+    const deploymentDescByName = new Map();
+    if (isDeploymentChannelsEnabled()) {
+      const deploymentResult = await pool.query('SELECT country_code, description FROM deployments');
+      for (const row of deploymentResult.rows) {
+        deploymentDescByName.set(
+          deploymentGroupName(row.country_code, separator).slice('tak_'.length),
+          `${row.description || 'Overseas deployment'}${LOCATION_SHARING_DESCRIPTION_SUFFIX}`
+        );
+      }
+    }
+
     const channelDescriptions = Array.from(baseChannels).map((baseName) => {
       // Use group name for hierarchy (remove tak_ prefix)
       const displayName = baseName.replace('tak_', '');
@@ -136,7 +153,7 @@ router.get('/descriptions', authenticateToken, authorize, async (req, res) => {
           ? bchDescByNameAndCategory.get(`${channelName}::${matchedPrefix.key}`)
           : regionDescByNameAndTier.get(`${channelName}::${matchedPrefix.key}`);
       } else {
-        description = teamChannelDescByDisplayName.get(displayName);
+        description = deploymentDescByName.get(displayName) || teamChannelDescByDisplayName.get(displayName);
       }
 
       return {
@@ -193,12 +210,19 @@ router.post('/custom', authenticateToken, authorize, [
     
     // Validate member permissions format
     for (const memberPerm of memberPermissions) {
-      if (!memberPerm.userId || !['read', 'write', 'read_write'].includes(memberPerm.permission)) {
+      if (!Number.isInteger(Number(memberPerm.userId)) || Number(memberPerm.userId) <= 0
+        || !['read', 'write', 'read_write'].includes(memberPerm.permission)) {
         return res.status(400).json({ error: 'Invalid member permission format' });
       }
     }
-    
-    const channel = await Channel.createCustomChannel(teamId, customSuffix, memberPermissions, description || null);
+    // Numbers, because the queued group change is validated as one.
+    const members = memberPermissions.map(({ userId, permission }) => ({ userId: Number(userId), permission }));
+    const outsiders = await Channel.findUsersOutsideTeam(teamId, members.map((m) => m.userId));
+    if (outsiders.length > 0) {
+      return res.status(400).json({ error: NOT_A_TEAM_MEMBER_ERROR });
+    }
+
+    const channel = await Channel.createCustomChannel(teamId, customSuffix, members, description || null);
 
     try {
       await pool.query(
@@ -288,6 +312,10 @@ router.post('/:channelId/members', authenticateToken, authorize, [
       return res.status(404).json({ error: 'Channel not found' });
     }
 
+    if ((await Channel.findUsersOutsideTeam(channel.team_id, [userId])).length > 0) {
+      return res.status(400).json({ error: NOT_A_TEAM_MEMBER_ERROR });
+    }
+
     const membership = await Channel.addMember(channelId, userId, permission);
 
     const targetGroupId = Channel.resolveGroupIdForPermission(channel, permission);
@@ -296,6 +324,10 @@ router.post('/:channelId/members', authenticateToken, authorize, [
         target_user_id: userId,
         target_group_id: targetGroupId
       }, req.user.userId);
+      // A change of permission moves the person: take them out of the channel's other groups.
+      await Channel.publishRemovalFromGroups(
+        Channel.groupIds(channel).filter((groupId) => groupId !== targetGroupId), userId, req.user.userId
+      );
     } else {
       getLogger().warn(
         { channelId, userId, permission },

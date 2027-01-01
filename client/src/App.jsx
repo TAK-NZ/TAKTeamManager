@@ -16,6 +16,8 @@ import Devices from './pages/Devices'
 import Requests from './pages/Requests'
 import RequestAccess from './pages/RequestAccess'
 import GlobalChannels from './pages/GlobalChannels'
+import Deployments from './pages/Deployments'
+import DeploymentDetail from './pages/DeploymentDetail'
 import Login from './pages/Login'
 import Admin from './pages/Admin'
 import AuditLogs from './pages/AuditLogs'
@@ -253,6 +255,8 @@ function App() {
               existing bookmark/link. */}
           <Route path="/tasks" element={<Requests user={user} />} />
           <Route path="/requests" element={<Navigate to="/tasks" replace />} />
+          <Route path="/deployments" element={<Deployments />} />
+          <Route path="/deployments/:deploymentId" element={<DeploymentDetail />} />
           <Route path="/global-channels" element={<GlobalChannels user={user} />} />
           <Route path="/admin" element={<Admin user={user} />} />
           <Route path="/audit-logs" element={<AuditLogs user={user} />} />

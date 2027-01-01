@@ -16,6 +16,29 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 ### Unreleased
 - :rocket: **Demo reads the TAK Server admin certificate with the per-stack keystore passphrase.** The Demo deployment no longer sets `takLegacyKeystorePass=true`. Deploy it only after the Demo TAK Server has its new PKI (TAK-NZ/tak-infra#224).
 
+### v2026.12.23
+
+- :rocket: A country's overseas channel is shared: each organisation has its own end date and can leave, and the channel closes when the last one has gone. Only a Global Manager can close it for everyone
+- :rocket: There are no unlisted deployments any more, so one organisation cannot block a country for the others
+
+### v2026.12.22
+- :rocket: A channel change now reaches a connected TAK client about 6 minutes after it is made: Team Manager asks TAK Server to re-read the person's groups once Authentik's LDAP has them. Needs device management; `app.takGroupRefreshDelaySeconds` in cdk.json, `0` switches it off.
+- :rocket: Custom channel members are checked to belong to the channel's team.
+- :rocket: Changing a custom channel member's permission or removing them, moving them to another team, and moving their team all take them out of every group of the channel they should no longer be in.
+- :rocket: A custom channel's member list is for the admins of its team and Global Managers.
+- :rocket: A team's channel list is for the people who can see the team.
+
+### v2026.12.21
+
+- :bug: The Dashboard's Overseas channel folder has the Deployments globe instead of the plain folder icon
+
+### v2026.12.20
+
+- :tada: Overseas deployments: a Deployments page for creating `Overseas - <Country>` channels, inviting organisations and adding their people, with the eleven Pacific countries as standing channels. On in both cdk.json profiles (`app.deploymentChannels.enabled`, or `--context deploymentChannelsEnabled=false` to switch it off).
+- :tada: Members and organisations can ask to join a deployment; the right admin approves on the Tasks page or the deployment's page.
+- :tada: Temporary deployments end on their end date, with reminders to the owner 14 and 3 days before.
+- :tada: Once a year, organisations on a standing channel are emailed their list of people to check.
+
 ### v2026.12.19
 
 - :bug: The inactive-account list counts the day Team Manager made an account's record only when the account has no sign-in, device connection or unsuspension. Counting it always hid every account whose record was newer than the limit

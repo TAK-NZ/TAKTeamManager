@@ -13,6 +13,8 @@ import { ContextEnvironmentConfig } from '../stack-config';
 import { DATABASE_CONSTANTS, TAK_SERVER_CONSTANTS } from '../utils/constants';
 import { resolveCpuArchitecture, toRuntimePlatform } from '../utils/cpu-architecture';
 import { inactivityEnvironment } from '../utils/inactivity';
+import { deploymentEnvironment } from '../utils/deployments';
+import { takGroupRefreshEnvironment } from '../utils/tak-group-refresh';
 
 /**
  * The Sync_Worker's own health server listens here (see
@@ -233,6 +235,7 @@ export class SyncWorkerService extends Construct {
     };
 
     Object.assign(environment, inactivityEnvironment(props.envConfig.app.inactivitySuspension));
+    Object.assign(environment, deploymentEnvironment(props.envConfig.app.deploymentChannels));
 
     if (props.offlineMapsEnabled && props.mapDownloadsBucket) {
       environment.OFFLINE_MAPS_S3_BUCKET = props.mapDownloadsBucket.bucketName;
@@ -243,6 +246,7 @@ export class SyncWorkerService extends Construct {
     // revoke_tak_certificates and runs the device-mgmt jobs, so it needs the
     // TAK Server config + admin credential exactly like the app.
     if (props.deviceManagementEnabled) {
+      Object.assign(environment, takGroupRefreshEnvironment(props.envConfig.app.takGroupRefreshDelaySeconds));
       if (props.takServerUrl) {
         environment.TAK_SERVER_URL = props.takServerUrl;
         // TAK Server's certificate carries only CN=takserver / DNS:takserver,

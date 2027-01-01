@@ -1,5 +1,6 @@
 const pool = require('../config/database');
 const EventPublisher = require('./EventPublisher');
+const Channel = require('../models/Channel');
 const { checkCallsignSuffixUniqueness } = require('./CallsignSuffixUniquenessService');
 const { isCloudTakEnabled } = require('../config/cloudtak');
 // Authentik scaling (Phase 3): when BULK_GROUP_RECONCILE_ENABLED is on, the
@@ -290,6 +291,8 @@ class TeamMembershipService {
           SELECT read_group_id, write_group_id FROM bch_channels WHERE is_active = true AND read_group_id IS NOT NULL
           UNION ALL
           SELECT NULL as read_group_id, group_id as write_group_id FROM region_channels WHERE is_active = true AND group_id IS NOT NULL
+          UNION ALL
+          SELECT NULL as read_group_id, group_id as write_group_id FROM deployments WHERE group_id IS NOT NULL
         `);
         
         // Queue removal from global channels
@@ -473,6 +476,17 @@ class TeamMembershipService {
         USING channels c
         WHERE cm.channel_id = c.id AND c.is_primary = true AND c.team_id = ANY($2::int[])
           AND cm.user_id IN (SELECT user_id FROM direct_members)`, [teamId, removedFrom]);
+      // Custom channels of a former parent have members chosen one by one: the moved people leave them too.
+      const left = await client.query(`${directMembers}
+        DELETE FROM channel_memberships cm
+        USING channels c
+        WHERE cm.channel_id = c.id AND c.is_primary = false AND c.team_id = ANY($2::int[])
+          AND cm.user_id IN (SELECT user_id FROM direct_members)
+        RETURNING cm.user_id, c.authentik_group_id, c.authentik_read_group_id, c.authentik_write_group_id`,
+      [teamId, removedFrom]);
+      for (const row of left.rows) {
+        await Channel.publishRemovalFromGroups(Channel.groupIds(row), row.user_id, createdBy, client);
+      }
     }
     if (addedTo.length > 0) {
       const inserted = await client.query(`${directMembers}

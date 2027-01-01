@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 
 import Dashboard from './Dashboard.jsx'
+import { GlobeAsiaAustraliaIcon } from '@heroicons/react/24/outline'
 import { REVOKE_CONFIRMATION_WORD, REVOKE_WARNING_STATEMENT } from '../components/RevokeDeviceDialog.jsx'
 import UserDevicesModal from '../components/UserDevicesModal.jsx'
 import {
@@ -401,8 +402,8 @@ describe('Dashboard folder tree tap targets (bugfix)', () => {
   })
 })
 
-// Bugfix (top-level folder icons): the five recognized top-level channel
-// folder names (Teams, BCH, Response, Coordination, XtraTools) render a symbol
+// Bugfix (top-level folder icons): the recognized top-level channel folder
+// names (Teams, BCH, Response, Coordination, XtraTools, Overseas) render a symbol
 // naming what they are, mirroring GlobalChannels.jsx's own section icons
 // (BCH/Response/Coordination/XtraTools) and Layout.jsx's "Orgs & Teams" nav icon
 // (Teams). Every OTHER folder -- nested, or top-level but unrecognized --
@@ -433,6 +434,7 @@ describe('Dashboard top-level folder icons (bugfix: top-level folder icons)', ()
             'tak_coordination_alpha',
             'tak_xtratools_alpha',
             'tak_ops_alpha',
+            'tak_overseas_alpha',
             'tak_region_coordination_alpha'
           ]
         },
@@ -448,6 +450,7 @@ describe('Dashboard top-level folder icons (bugfix: top-level folder icons)', ()
           { name: 'tak_coordination_alpha', display_name: 'Coordination - Alpha', description: 'd' },
           { name: 'tak_xtratools_alpha', display_name: 'XtraTools - Alpha', description: 'd' },
           { name: 'tak_ops_alpha', display_name: 'Ops - Alpha', description: 'd' },
+          { name: 'tak_overseas_alpha', display_name: 'Overseas - Alpha', description: 'd' },
           { name: 'tak_region_coordination_alpha', display_name: 'Region - Coordination - Alpha', description: 'd' }
         ]
       }
@@ -533,6 +536,18 @@ describe('Dashboard top-level folder icons (bugfix: top-level folder icons)', ()
     const icon = folderIconFor('XtraTools')
     expect(icon).toBeTruthy()
     expect(icon.getAttribute('class')).toContain('tabler-icon-tool')
+  })
+
+  it('renders the Deployments globe for the top-level Overseas folder', async () => {
+    await mount()
+    const globe = document.createElement('div')
+    const globeRoot = createRoot(globe)
+    await act(async () => globeRoot.render(<GlobeAsiaAustraliaIcon />))
+
+    const paths = (node) => Array.from(node.querySelectorAll('path')).map((p) => p.getAttribute('d'))
+    expect(paths(folderIconFor('Overseas'))).toEqual(paths(globe))
+
+    await act(async () => globeRoot.unmount())
   })
 
   it('renders no chevron-shaped SVG class on the Teams folder\'s own icon (UserGroupIcon, not a generic folder)', async () => {

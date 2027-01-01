@@ -211,7 +211,8 @@ const routes = {
   // --- /api/channels (server/routes/channels.js) ---
   'GET /api/channels/descriptions': ['channel:read'],
   'POST /api/channels/custom': ['channel:create:custom'],
-  'GET /api/channels/team/:teamId': ['channel:read'],
+  // Seeing a team's channels follows seeing the team: 'team:read', which answers 404 for a team hidden from the caller.
+  'GET /api/channels/team/:teamId': ['team:read'],
 
   // Bugfix (Channels tab had no delete-channel or manage-members
   // action): 'channel:manage' is a row-scoped identifier -- Global_Manager,
@@ -221,10 +222,8 @@ const routes = {
   // (a statically-held identifier would satisfy `resolveAccess` outright
   // and bypass the row-scoped resolver entirely, matching every other
   // Team_Admin-scoped identifier's own comment in this file). The
-  // members-list GET reuses the existing 'channel:read' identifier
-  // instead, since it is read-only and 'channel:read' already sits in
-  // `roleDefaults.authenticated_user`.
-  'GET /api/channels/:channelId/members': ['channel:read'],
+  // members-list GET needs it too: it returns names and email addresses.
+  'GET /api/channels/:channelId/members': ['channel:manage'],
   'POST /api/channels/:channelId/members': ['channel:manage'],
   'DELETE /api/channels/:channelId/members/:userId': ['channel:manage'],
   // Bugfix (Channels tab has no edit action, and no way to add/edit a
@@ -631,6 +630,33 @@ const routes = {
 };
 
 // Role-based default permission sets.
+// Overseas deployments (server/routes/deployments.js), all 404 while DEPLOYMENT_CHANNELS_ENABLED is off.
+// 'deployment:read' is held by everyone: each response is built for the viewer, and the detail page answers 404 to
+// anyone who is neither a Global_Manager nor an admin of a participating Organisation. Every other identifier is
+// resolver-gated in authorize.js, except 'deployment:admin' (standing channels, and closing a channel for everyone),
+// which only a Global_Manager's '*' satisfies.
+Object.assign(routes, {
+  'GET /api/deployments': ['deployment:read'],
+  'GET /api/deployments/nav': ['deployment:read'],
+  'GET /api/deployments/:deploymentId': ['deployment:read'],
+  'GET /api/deployments/options': ['deployment:options'],
+  'GET /api/deployments/:deploymentId/candidates': ['deployment:people'],
+  'POST /api/deployments': ['deployment:create'],
+  'POST /api/deployments/seed-standing': ['deployment:admin'],
+  'PATCH /api/deployments/:deploymentId': ['deployment:manage'],
+  'POST /api/deployments/:deploymentId/end': ['deployment:admin'],
+  'PATCH /api/deployments/:deploymentId/organisations/:teamId': ['deployment:organisation:update'],
+  'POST /api/deployments/:deploymentId/organisations': ['deployment:manage'],
+  'DELETE /api/deployments/:deploymentId/organisations/:teamId': ['deployment:organisation:remove'],
+  'POST /api/deployments/:deploymentId/additions': ['deployment:people'],
+  'DELETE /api/deployments/:deploymentId/additions/:additionId': ['deployment:people'],
+  // Anyone may ask to join (the service decides what they may ask for); deciding is resolver-gated.
+  'GET /api/deployments/requests': ['deployment:read'],
+  'POST /api/deployments/:deploymentId/requests': ['deployment:read'],
+  'POST /api/deployments/requests/:requestId/approve': ['deployment:request:decide'],
+  'POST /api/deployments/requests/:requestId/decline': ['deployment:request:decide']
+});
+
 const roleDefaults = {
   // Global_Manager holds every permission identifier defined in the
   // registry (Requirement 24.2). The wildcard is treated by `resolveAccess`
@@ -653,6 +679,7 @@ const roleDefaults = {
     'user:read:own',
     'team:read:own',
     'channel:read',
+    'deployment:read',
     'global_channel:read',
     'request:read',
     'device:manage',

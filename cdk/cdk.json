@@ -41,11 +41,17 @@
         "deviceManagementEnabled": true,
         "offlineMapsEnabled": true,
         "cloudtakSessionsEnabled": true,
+        "takGroupRefreshDelaySeconds": 360,
         "inactivitySuspension": {
           "enabled": false,
           "suspendAfterDays": 365,
           "adminSuspendAfterDays": 183,
           "reminderDays": [60, 30, 7]
+        },
+        "deploymentChannels": {
+          "enabled": true,
+          "reminderDays": [14, 3],
+          "reviewIntervalDays": 365
         }
       },
       "general": {
@@ -93,11 +99,17 @@
         "deviceManagementEnabled": true,
         "offlineMapsEnabled": true,
         "cloudtakSessionsEnabled": true,
+        "takGroupRefreshDelaySeconds": 360,
         "inactivitySuspension": {
           "enabled": false,
           "suspendAfterDays": 365,
           "adminSuspendAfterDays": 183,
           "reminderDays": [60, 30, 7]
+        },
+        "deploymentChannels": {
+          "enabled": true,
+          "reminderDays": [14, 3],
+          "reviewIntervalDays": 365
         }
       },
       "general": {

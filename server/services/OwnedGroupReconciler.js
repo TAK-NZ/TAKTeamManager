@@ -46,6 +46,7 @@
  */
 
 const pool = require('../config/database');
+const takGroupRefreshQueue = require('./TakGroupRefreshQueue');
 const logger = require('../config/logger').createLogger('OwnedGroupReconciler');
 const { fetchWithTimeout } = require('../utils/fetchWithTimeout');
 const authentikRequest = require('./authentikRequest');
@@ -452,6 +453,21 @@ async function readErrorBody(response) {
   }
 }
 
+/**
+ * Queue a TAK Server group refresh for the people a replace added or removed. Skipped when the members before it could
+ * not be read, because who changed is then unknown.
+ *
+ * @param {Array<{pk: string, username: string}>|null} currentMembers
+ * @param {number[]} writtenPks
+ */
+async function queueChangedMembers(currentMembers, writtenPks) {
+  if (!currentMembers) return;
+  const before = new Set(currentMembers.map((m) => String(m.pk)));
+  const after = new Set(writtenPks.map(String));
+  await takGroupRefreshQueue.queueUsernames(currentMembers.filter((m) => !after.has(String(m.pk))).map((m) => m.username));
+  await takGroupRefreshQueue.queueAuthentikUsers([...after].filter((pk) => !before.has(pk)));
+}
+
 // ---------------------------------------------------------------------------
 // The full-replace PATCH primitive.
 // ---------------------------------------------------------------------------
@@ -465,6 +481,7 @@ async function readErrorBody(response) {
  * @param {number[]} memberPks - the COMPLETE desired member set (integer
  *   Authentik user pks). Authentik's users array is `type: integer`.
  * @param {object} logContext - extra fields for the structured log line.
+ * @param {{dryRun?: boolean}} [options] - `dryRun` defaults to the bulk-reconcile rollout flag.
  * Issues no PATCH when the group's current members, read just before, are
  * provably identical to `memberPks` (plus preserved ignored members): the
  * result then has `unchanged: true`.
@@ -472,8 +489,12 @@ async function readErrorBody(response) {
  * @returns {Promise<{ patched: boolean, unchanged: boolean, dryRun: boolean, memberCount: number }>}
  * @throws {AuthentikApiError} on a non-2xx / network failure (classified).
  */
-async function replaceGroupMembers(groupUuid, memberPks, logContext = {}) {
-  const dryRun = isBulkGroupReconcileDryRun();
+async function replaceGroupMembers(
+  groupUuid,
+  memberPks,
+  logContext = {},
+  { dryRun = isBulkGroupReconcileDryRun() } = {}
+) {
 
   // Read the group's current members once. It serves two purposes:
   //   1. ignored-prefix preservation (below);
@@ -598,6 +619,7 @@ async function replaceGroupMembers(groupUuid, memberPks, logContext = {}) {
     },
     'Replaced group membership via full PATCH'
   );
+  await queueChangedMembers(currentMembers, numericPks);
   return { patched: true, unchanged: false, dryRun: false, memberCount: numericPks.length, droppedMissingPks };
 }
 

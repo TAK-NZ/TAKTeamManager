@@ -167,6 +167,7 @@ app.set('trust proxy', getTrustProxyHops());
   app.use('/api/sync', require('./routes/sync'));
   app.use('/api/operations', require('./routes/operations'));
   app.use('/api/global-channels', require('./routes/globalChannels'));
+  app.use('/api/deployments', require('./routes/deployments'));
   app.use('/api/audit-logs', require('./routes/auditLogs'));
   app.use('/api/statistics', require('./routes/statistics'));
   app.use('/api/settings', require('./routes/settings'));
