@@ -4,6 +4,7 @@ const logger = require('../config/logger').createLogger('EmailService');
 const { wrapInBrandedTemplate } = require('../templates/emailBase');
 const { stripOneMatchedQuotePair } = require('../utils/channelFolderSeparator');
 const { writeAuditLog } = require('../utils/auditLog');
+const { subjectWithoutReason, bodyWithoutReason } = require('../utils/deniedEmailTemplate');
 
 // Audit action names for outbound email (dotted resource.verb convention,
 // matching every other action string in this codebase). Every email the
@@ -119,9 +120,14 @@ class EmailService {
 
     const template = templateResult.rows[0];
 
+    // A denial reason is never sent, whatever the stored template says.
+    const denied = templateKey === 'access_request_denied';
+    const subjectTemplate = denied ? subjectWithoutReason(template.subject_template) : template.subject_template;
+    const bodyTemplate = denied ? bodyWithoutReason(template.body_template) : template.body_template;
+
     // Replace variables in template
-    const subject = this.replaceVariables(template.subject_template, variables);
-    const body = this.replaceVariables(template.body_template, variables);
+    const subject = this.replaceVariables(subjectTemplate, variables);
+    const body = this.replaceVariables(bodyTemplate, variables);
 
     // Convert plain text body to simple HTML (paragraphs for line breaks)
     const bodyHtml = body
@@ -286,11 +292,10 @@ class EmailService {
       logger.error({ err: error, authentikUserId }, 'Failed to record the activation window');
     }
   }
-  async sendDenialEmail(email, { teamPath, firstName, denialReason } = {}, context = {}) {
+  async sendDenialEmail(email, { teamPath, firstName } = {}, context = {}) {
     return this.sendEmail(email, 'access_request_denied', {
       first_name: firstName || '',
-      team_path: teamPath || '',
-      denial_reason: denialReason || ''
+      team_path: teamPath || ''
     }, context);
   }
 

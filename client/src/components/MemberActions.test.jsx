@@ -87,6 +87,15 @@ describe('MemberActions (mounted)', () => {
   })
 
   describe('variant="card"', () => {
+    it('lays the boxes out four to a row without stretching them, and leaves the table row as it was', async () => {
+      await mount({ variant: 'card' })
+      const row = () => buttonByLabel('Edit member').parentElement.className
+      expect(row()).toContain('grid grid-cols-[repeat(4,auto)] justify-end')
+      await act(async () => root.unmount())
+      await mount()
+      expect(row()).toBe('flex items-center justify-end space-x-3')
+    })
+
     it('wraps every neutral action in a p-2 rounded-lg grey button box with h-5 w-5 icons', async () => {
       await mount({ variant: 'card' })
 

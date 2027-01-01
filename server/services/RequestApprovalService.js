@@ -682,8 +682,7 @@ class RequestApprovalService {
           request.requester_email,
           {
             teamPath: denialTeamPath,
-            firstName: request.requested_first_name || request.requester_first_name || '',
-            denialReason
+            firstName: request.requested_first_name || request.requester_first_name || ''
           },
           // The denying admin is the actor on the email's audit row.
           { actorUserId: adminId ?? null }

@@ -27,6 +27,7 @@ import MemberEditRow, {
   CALLSIGN_SUFFIX_PATTERN
 } from '../components/MemberEditRow'
 import MemberActions from '../components/MemberActions'
+import BreakableAddress from '../components/BreakableAddress'
 import SuspendAccountDialog from '../components/SuspendAccountDialog'
 import ResetMfaDialog from '../components/ResetMfaDialog'
 import { describeActivationBadge } from '../utils/activationBadge'
@@ -2227,7 +2228,7 @@ export default function TeamDetail({ user, refreshUser }) {
                                 the username itself is the only per-member
                                 identifier this card carries at all now that
                                 email is gone from it. */}
-                            <p className="text-xs text-gray-500 dark:text-gray-400 font-mono break-all">{member.username}</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400 font-mono break-words"><BreakableAddress value={member.username} /></p>
                           </div>
                         </div>
                         {member.inherited_from_team_name ? (
@@ -2462,7 +2463,7 @@ export default function TeamDetail({ user, refreshUser }) {
                           <p className="font-medium text-gray-900 dark:text-gray-100 break-words">
                             {admin.first_name} {admin.last_name}
                           </p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 font-mono break-all">{admin.username}</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 font-mono break-words"><BreakableAddress value={admin.username} /></p>
                         </div>
                         {admin.inherited_from_team_name ? (
                           <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800 dark:bg-purple-600 dark:text-purple-200 flex-shrink-0">

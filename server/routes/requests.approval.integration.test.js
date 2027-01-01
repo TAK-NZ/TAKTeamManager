@@ -2461,24 +2461,10 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
      *    Transfer_Request's `requester_email`), NOT the Transferred_User's
      *    -- the two are distinct rows here, so mailing the wrong one is
      *    visible;
-     *  - the submitted reason is what gets sent. The observable seam is
-     *    `sendDenialEmail(email, { denialReason })`, whose value this
-     *    example pins to the reason the route received, TRIMMED, since
-     *    `body('denialReason').trim()` sanitises in place.
-     *
-     * The remaining hop -- `sendDenialEmail` placing that value in the
-     * `{{denial_reason}}` position of the `access_request_denied`
-     * template's body -- is deliberately not re-asserted here. It belongs
-     * to `EmailService`, which is mocked in this file and whose own
-     * `server/services/EmailService.test.js` already pins that exact
-     * template key and variable name. It is also unobservable against this
-     * database: unlike `team_transfer_completed` (which Property 24 reads
-     * from the row migration 1786930000000 seeds), the
-     * `access_request_denied` row is created by `database/init.js` rather
-     * than by any migration, so a database migrated to head does not hold
-     * it at all.
+     *  - the submitted reason is recorded and is NOT sent: the notification
+     *    is `sendDenialEmail(email, { teamPath, firstName })`.
      */
-    it('Requirement 12.3: denying a Transfer_Request sends the denial email to the Initiating_Admin, carrying the submitted reason', async () => {
+    it('Requirement 12.3: denying a Transfer_Request sends the denial email to the Initiating_Admin, without the reason', async () => {
       const transferredUser = await seedTransferredUser('member');
       const denialReason = 'Destination team is at capacity until the next roster cycle';
       let accessRequestId = null;
@@ -2504,10 +2490,9 @@ describe('Access-request approve/deny against a real Postgres database (Requirem
         expect(recipient).toBe(t1010InitiatorEmail);
         expect(recipient).not.toBe(transferredUser.email);
 
-        expect(payload.denialReason).toBe(denialReason);
+        expect(JSON.stringify(payload)).not.toContain(denialReason);
 
-        // The stored decision and the sent notification agree on the
-        // reason -- so the reader of either sees the same text.
+        // The reason is kept with the stored decision only.
         const dbRequest = await pool.query(
           'SELECT status, denial_reason FROM access_requests WHERE id = $1',
           [accessRequestId]
