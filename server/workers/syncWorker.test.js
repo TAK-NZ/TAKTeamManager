@@ -531,6 +531,7 @@ describe('Property 3: Payload validation failures never schedule a retry', () =>
     assign_user_to_global_channels: 'assignUserToGlobalChannels',
     deactivate_global_channel: 'deactivateGlobalChannel',
     sync_existing_global_channels: 'syncExistingGlobalChannels',
+    sync_deployment_group: 'syncDeploymentGroupOperation',
     // region-channel-tiers: enqueued by PUT /api/teams/:teamId/channel-access.
     resync_org_channel_tier_access: 'resyncOrgChannelTierAccess',
     cleanup_orphaned_authentik_user: 'cleanupOrphanedAuthentikUser',
@@ -2929,6 +2930,31 @@ describe('SyncWorker.assignUserToGlobalChannels', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+  });
+
+  it('adds the deployment groups covering the user and removes the ones that no longer do', async () => {
+    process.env.DEPLOYMENT_CHANNELS_ENABLED = 'true';
+    const base = routePool({ directMembershipRows: [], bchReadGroupIds: [901] });
+    worker.pool.query = jest.fn((sql, params) => {
+      if (/WITH RECURSIVE chain/.test(sql)) return Promise.resolve({ rows: [{ deployment_id: 1, group_id: 'dep-a' }] });
+      if (/SELECT group_id FROM deployments/.test(sql)) {
+        return Promise.resolve({ rows: [{ group_id: 'dep-a' }, { group_id: 'dep-b' }] });
+      }
+      return base(sql, params);
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ groups: [901, 'dep-b', 'some-team-group'] })
+    });
+
+    try {
+      await worker.assignUserToGlobalChannels({ target_user_id: 1 });
+    } finally {
+      delete process.env.DEPLOYMENT_CHANNELS_ENABLED;
+    }
+
+    expect(worker.addUserToGroup.mock.calls).toEqual([[{ target_user_id: 1, target_group_id: 'dep-a' }]]);
+    expect(worker.removeUserFromGroup.mock.calls).toEqual([[{ target_user_id: 1, target_group_id: 'dep-b' }]]);
   });
 
   it('adds the user to the response group when their Organisation has response_channel_access=true and they are not currently a member', async () => {

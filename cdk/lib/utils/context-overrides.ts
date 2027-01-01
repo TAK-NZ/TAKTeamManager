@@ -101,6 +101,10 @@ export function applyContextOverrides(
       inactivitySuspension: {
         ...baseConfig.app.inactivitySuspension,
         enabled: contextBoolean(app, 'inactivitySuspensionEnabled', baseConfig.app.inactivitySuspension?.enabled ?? false)
+      },
+      deploymentChannels: {
+        ...baseConfig.app.deploymentChannels,
+        enabled: contextBoolean(app, 'deploymentChannelsEnabled', baseConfig.app.deploymentChannels?.enabled ?? false)
       }
     },
     waf: applyWafOverrides(app, baseConfig.waf),

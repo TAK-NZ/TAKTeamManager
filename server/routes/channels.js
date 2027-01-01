@@ -9,6 +9,9 @@ const pool = require('../config/database');
 const EventPublisher = require('../services/EventPublisher');
 const { REGION_CHANNEL_TIER_PREFIX, BCH_CHANNEL_CATEGORY_PREFIX } = require('../config/constants');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
+const { isDeploymentChannelsEnabled } = require('../config/deployments');
+const { groupName: deploymentGroupName } = require('../utils/deploymentRules');
+const { LOCATION_SHARING_DESCRIPTION_SUFFIX } = require('../config/constants');
 const router = express.Router();
 
 // Get channel descriptions for user's groups
@@ -123,6 +126,18 @@ router.get('/descriptions', authenticateToken, authorize, async (req, res) => {
       .map(([tier, prefixValue]) => ({ kind: 'region', key: tier, prefix: `${prefixValue}${separator}` }));
     const allPrefixes = [...categoryPrefixes, ...tierPrefixes].sort((a, b) => b.prefix.length - a.prefix.length);
 
+    // Overseas deployment groups have no team or global channel row; match them by group name.
+    const deploymentDescByName = new Map();
+    if (isDeploymentChannelsEnabled()) {
+      const deploymentResult = await pool.query('SELECT country_code, description FROM deployments');
+      for (const row of deploymentResult.rows) {
+        deploymentDescByName.set(
+          deploymentGroupName(row.country_code, separator).slice('tak_'.length),
+          `${row.description || 'Overseas deployment'}${LOCATION_SHARING_DESCRIPTION_SUFFIX}`
+        );
+      }
+    }
+
     const channelDescriptions = Array.from(baseChannels).map((baseName) => {
       // Use group name for hierarchy (remove tak_ prefix)
       const displayName = baseName.replace('tak_', '');
@@ -136,7 +151,7 @@ router.get('/descriptions', authenticateToken, authorize, async (req, res) => {
           ? bchDescByNameAndCategory.get(`${channelName}::${matchedPrefix.key}`)
           : regionDescByNameAndTier.get(`${channelName}::${matchedPrefix.key}`);
       } else {
-        description = teamChannelDescByDisplayName.get(displayName);
+        description = deploymentDescByName.get(displayName) || teamChannelDescByDisplayName.get(displayName);
       }
 
       return {

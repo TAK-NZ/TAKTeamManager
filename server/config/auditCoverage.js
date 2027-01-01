@@ -94,6 +94,18 @@ const auditCoverage = {
   'POST /api/requests/:requestId/approve': { action: 'request.approve' },
   'POST /api/requests/:requestId/deny': { action: 'request.deny' },
 
+  // ---- deployments.js ----
+  'POST /api/deployments': { action: 'deployment.create' },
+  'POST /api/deployments/seed-standing': { action: 'deployment.seed_standing' },
+  'PATCH /api/deployments/:deploymentId': { action: 'deployment.update' },
+  'POST /api/deployments/:deploymentId/end': { action: 'deployment.end' },
+  'POST /api/deployments/:deploymentId/organisations': { action: 'deployment.invite_organisation' },
+  'DELETE /api/deployments/:deploymentId/organisations/:teamId': { action: 'deployment.remove_organisation' },
+  'POST /api/deployments/:deploymentId/additions': { action: 'deployment.add_people' },
+  'DELETE /api/deployments/:deploymentId/additions/:additionId': { action: 'deployment.remove_people' },
+  'POST /api/deployments/:deploymentId/requests': { action: 'deployment.request_join' },
+  'POST /api/deployments/requests/:requestId/approve': { action: 'deployment.request_approve' },
+  'POST /api/deployments/requests/:requestId/decline': { action: 'deployment.request_decline' },
   // ---- orgDomains.js ----
   'PUT /api/orgs/:orgId/domains': { action: 'org_domains.update' },
   'PUT /api/admin/excluded-domains': { action: 'excluded_domains.update' },

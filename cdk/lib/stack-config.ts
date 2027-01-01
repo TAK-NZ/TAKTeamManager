@@ -95,6 +95,18 @@ export interface ContextEnvironmentConfig {
       /** How many days before the suspension date each reminder is sent. */
       reminderDays: number[];
     };
+    /**
+     * Overseas deployment channels (the Deployments page and their Authentik groups). On in both
+     * cdk.json profiles; `--context deploymentChannelsEnabled=false` switches it off for one deploy. Every value is required
+     * (`lib/utils/deployments.ts`).
+     */
+    deploymentChannels: {
+      enabled: boolean;
+      /** How many days before a temporary deployment's end date its owner is reminded. */
+      reminderDays: number[];
+      /** How often each organisation on a standing channel is asked to look over its people. */
+      reviewIntervalDays: number;
+    };
   };
 
   /**
