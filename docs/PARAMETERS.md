@@ -100,6 +100,8 @@ Each environment is a block under `context` in [`cdk/cdk.json`](../cdk/cdk.json)
 | `app.deploymentChannels.enabled` | The Deployments page and the `tak_Overseas - <Country>` channels. `true` in both profiles; switch off for a deploy with `--context deploymentChannelsEnabled=false`, or set it here. See [Architecture](ARCHITECTURE.md#overseas-deployments) |
 | `app.deploymentChannels.reminderDays` | Days before an organisation's end date on a temporary deployment on which its admins are emailed: `[14, 3]` |
 | `app.deploymentChannels.reviewIntervalDays` | How often each organisation on a standing channel is emailed its people to look over: `365` |
+| `app.jointChannels.enabled` | The Joint Channels page and the `tak_Joint - <name>` channels. `true` in both profiles; switch off for a deploy with `--context jointChannelsEnabled=false`, or set it here. See [Architecture](ARCHITECTURE.md#joint-channels) |
+| `app.jointChannels.reminderDays` | Days before a joint channel's end date on which the admins of each organisation on it are emailed: `[14, 3]` |
 | `app.inactivitySuspension.enabled` | Sends reminder emails to, then suspends, accounts with no recent sign-in or device connection. `false` in both profiles; switch on for a deploy with `--context inactivitySuspensionEnabled=true`, or set it here. See [Architecture](ARCHITECTURE.md#inactive-accounts) |
 | `app.inactivitySuspension.suspendAfterDays` / `.adminSuspendAfterDays` | Days without activity before suspension: ordinary users `365`, team admins and Global Managers `183` |
 | `app.inactivitySuspension.reminderDays` | Days before the suspension date that each reminder is sent: `[60, 30, 7]`. All must be shorter than both limits |

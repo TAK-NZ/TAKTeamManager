@@ -13,6 +13,12 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.24
+- :tada: Joint channels: a Joint Channels page where organisations share a private, time-limited `Joint - <name>` channel that other organisations cannot see. Each organisation adds its own teams and people. On in both cdk.json profiles (`app.jointChannels.enabled`, or `--context jointChannelsEnabled=false` to switch it off).
+- :tada: A new organisation joins a channel that has people on it only once each of those organisations approves, on the Tasks page.
+- :tada: Sharing a private team asks for confirmation first, naming what the others will see.
+- :tada: Joint channels end on their end date (at most 12 months ahead), with reminders 14 and 3 days before.
+
 ### v2026.12.23
 
 - :rocket: A country's overseas channel is shared: each organisation has its own end date and can leave, and the channel closes when the last one has gone. Only a Global Manager can close it for everyone

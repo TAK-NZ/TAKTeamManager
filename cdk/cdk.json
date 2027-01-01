@@ -52,6 +52,10 @@
           "enabled": true,
           "reminderDays": [14, 3],
           "reviewIntervalDays": 365
+        },
+        "jointChannels": {
+          "enabled": true,
+          "reminderDays": [14, 3]
         }
       },
       "general": {
@@ -110,6 +114,10 @@
           "enabled": true,
           "reminderDays": [14, 3],
           "reviewIntervalDays": 365
+        },
+        "jointChannels": {
+          "enabled": true,
+          "reminderDays": [14, 3]
         }
       },
       "general": {

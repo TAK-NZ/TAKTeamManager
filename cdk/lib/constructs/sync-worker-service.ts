@@ -14,6 +14,7 @@ import { DATABASE_CONSTANTS, TAK_SERVER_CONSTANTS } from '../utils/constants';
 import { resolveCpuArchitecture, toRuntimePlatform } from '../utils/cpu-architecture';
 import { inactivityEnvironment } from '../utils/inactivity';
 import { deploymentEnvironment } from '../utils/deployments';
+import { jointChannelEnvironment } from '../utils/joint-channels';
 import { takGroupRefreshEnvironment } from '../utils/tak-group-refresh';
 
 /**
@@ -236,6 +237,7 @@ export class SyncWorkerService extends Construct {
 
     Object.assign(environment, inactivityEnvironment(props.envConfig.app.inactivitySuspension));
     Object.assign(environment, deploymentEnvironment(props.envConfig.app.deploymentChannels));
+    Object.assign(environment, jointChannelEnvironment(props.envConfig.app.jointChannels));
 
     if (props.offlineMapsEnabled && props.mapDownloadsBucket) {
       environment.OFFLINE_MAPS_S3_BUCKET = props.mapDownloadsBucket.bucketName;
