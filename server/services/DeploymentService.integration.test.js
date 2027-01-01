@@ -382,3 +382,26 @@ describe('end dates', () => {
     expect(await notices.endExpired({ today: '2099-08-31' })).toBe(0);
   });
 });
+
+describe('yearly review of standing channels', () => {
+  const inDays = (days) => new Date(Date.now() + days * 86400000);
+
+  it("sends each organisation its own people once a year, and removes nobody", async () => {
+    const gm = await actor('gina', true);
+    const { id } = await deployments.create(gm, { countryCode: 'TON', invite: [ids.Police] });
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, teamId: ids.Liaison });
+    await createCanada();
+    const mailer = { sendEmail: jest.fn().mockResolvedValue({}) };
+    const run = (days) => notices.sendYearlyReviews({ now: inDays(days), mailer, intervalDays: 365 });
+
+    expect(await run(364)).toBe(0);
+    expect(await run(366)).toBe(1);
+    expect(await run(367)).toBe(0);
+    expect(await run(732)).toBe(1);
+    expect(mailer.sendEmail.mock.calls[0][0]).toBe('paula@example.org');
+    expect(mailer.sendEmail.mock.calls[0][2]).toMatchObject({
+      deployment_name: 'Overseas - Tonga', organisation_name: 'Police', people_list: 'dan\nlee'
+    });
+    expect(await members(id)).toEqual(pks('lee', 'dan'));
+  });
+});

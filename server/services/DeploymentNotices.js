@@ -7,7 +7,8 @@ const logger = require('../config/logger').createLogger('DeploymentNotices');
 const EmailService = require('./EmailService');
 const deployments = require('./DeploymentService');
 const { channelName, dueReminder, daysBetween } = require('../utils/deploymentRules');
-const { getReminderDays } = require('../config/deployments');
+const { getReminderDays, getReviewIntervalDays, STANDING_COUNTRY_CODES } = require('../config/deployments');
+const { coverageCte } = require('./deploymentCoverage');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
 const { writeAuditLog } = require('../utils/auditLog');
 
@@ -110,4 +111,50 @@ async function sendEndReminders({ db = pool, today = deployments.today(), mailer
   return reminded;
 }
 
-module.exports = { endExpired, sendEndReminders, organisationAdmins, globalManagers, sendToEach, deploymentUrl, longDate };
+/**
+ * Ask each organisation on a standing channel to look over its people, one interval after it joined or was last
+ * asked. Only a reminder: nothing is removed.
+ */
+async function sendYearlyReviews({ db = pool, now = new Date(), mailer, intervalDays = getReviewIntervalDays() } = {}) {
+  if (intervalDays === null) return 0;
+  const due = await db.query(
+    `SELECT o.deployment_id, o.team_id, t.name AS organisation_name, d.country_code
+     FROM deployment_organisations o
+     JOIN deployments d ON d.id = o.deployment_id AND d.ended_at IS NULL
+     JOIN teams t ON t.id = o.team_id
+     WHERE d.country_code = ANY($1::text[])
+       AND COALESCE(o.review_sent_at, o.joined_at) <= $2::timestamptz - make_interval(days => $3::int)`,
+    [STANDING_COUNTRY_CODES, now, intervalDays]
+  );
+  let reviews = 0;
+  for (const row of due.rows) {
+    const people = await db.query(
+      `${coverageCte()}
+       SELECT DISTINCT COALESCE(NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.username) AS name
+       FROM covered JOIN users u ON u.id = covered.user_id
+       WHERE covered.deployment_id = $1 AND covered.organisation_id = $2
+       ORDER BY name`,
+      [row.deployment_id, row.team_id]
+    );
+    if (people.rows.length === 0) continue;
+    let recipients = await organisationAdmins(row.team_id, db);
+    if (recipients.length === 0) recipients = await globalManagers(db);
+    const sent = await sendToEach(recipients, 'deployment_yearly_review', {
+      deployment_name: channelName(row.country_code, resolveChannelFolderSeparator()),
+      organisation_name: escapeHtml(row.organisation_name),
+      people_list: people.rows.map((person) => escapeHtml(person.name)).join('\n'),
+      deployment_url: deploymentUrl(row.deployment_id)
+    }, mailer || new EmailService());
+    if (sent > 0) {
+      await db.query(
+        'UPDATE deployment_organisations SET review_sent_at = $3 WHERE deployment_id = $1 AND team_id = $2',
+        [row.deployment_id, row.team_id, now]
+      );
+      reviews += 1;
+    }
+  }
+  return reviews;
+}
+
+module.exports = {
+  sendYearlyReviews, endExpired, sendEndReminders, organisationAdmins, globalManagers, sendToEach, deploymentUrl, longDate };

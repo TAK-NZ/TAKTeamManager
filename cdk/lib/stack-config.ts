@@ -104,6 +104,8 @@ export interface ContextEnvironmentConfig {
       enabled: boolean;
       /** How many days before a temporary deployment's end date its owner is reminded. */
       reminderDays: number[];
+      /** How often each organisation on a standing channel is asked to look over its people. */
+      reviewIntervalDays: number;
     };
   };
 

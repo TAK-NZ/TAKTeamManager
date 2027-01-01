@@ -3,7 +3,7 @@
  *
  * Every tick re-checks every deployment group against the database. Membership can change in many places (a transfer,
  * a team moving, a suspension, a deleted team) and this covers all of them; an unchanged group is not written. Each
- * tick also ends deployments whose date has passed, and once an hour it sends the reminders that are due.
+ * tick also ends deployments whose date has passed, and once an hour it sends the reminders and reviews that are due.
  */
 const pool = require('../config/database');
 const logger = require('../config/logger').createLogger('DeploymentJob');
@@ -64,6 +64,7 @@ class DeploymentJob {
 
   async sendNotices() {
     await notices.sendEndReminders({ db: this.pool });
+    await notices.sendYearlyReviews({ db: this.pool });
   }
 
   /** One failing deployment must not stop the others. */

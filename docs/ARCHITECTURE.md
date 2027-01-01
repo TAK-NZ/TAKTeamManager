@@ -81,6 +81,7 @@ With `DEPLOYMENT_CHANNELS_ENABLED=true`, a channel `Overseas - <Country>` (Authe
 - **Visibility.** Names are shown only for the viewer's own Organisation; others are head counts. New Zealand org admins see other active, listed deployments. Foreign partner Organisations (those with a `country_code`) do not, and cannot create deployments.
 - **Joining.** A member asks to join a deployment their Organisation is on, and their org admin approves. An org admin asks for the Organisation to join a listed deployment, and the owner's admins (Global Managers if there is no owner) approve. Requests are on the Tasks page and the deployment's page (`DeploymentRequestService.js`).
 - **End dates.** A temporary channel covers its whole end date (in `DISPLAY_TIMEZONE`). The Sync_Worker then removes all organisations, additions and requests and empties the group. Before that it emails the owner's admins (Global Managers if there is no owner) on the days in `app.deploymentChannels.reminderDays`.
+- **Standing review.** Every `app.deploymentChannels.reviewIntervalDays` days, each Organisation on a standing channel gets the list of its people by email. Nothing is removed automatically.
 - **Tables.** `deployment_join_requests`, `deployments`, `deployment_organisations`, `deployment_additions`. An ended temporary deployment keeps its row and empty group, and creating the country again reopens it under the new owner.
 
 ## Authorization Architecture

@@ -34,11 +34,18 @@ function getReminderDays(env = process.env) {
     .filter((value) => Number.isInteger(value) && value > 0);
 }
 
+/** Days between reviews of a standing channel's people. Unset or unusable means no reviews; the value is in cdk.json. */
+function getReviewIntervalDays(env = process.env) {
+  const value = Number(env.DEPLOYMENT_REVIEW_INTERVAL_DAYS || '');
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
 /** How often the worker looks for reminders and reviews that are due. */
 const DEPLOYMENT_NOTICE_INTERVAL_MS = 60 * 60 * 1000;
 
 module.exports = {
   getReminderDays,
+  getReviewIntervalDays,
   DEPLOYMENT_NOTICE_INTERVAL_MS,
   isDeploymentChannelsEnabled,
   STANDING_COUNTRY_CODES,
