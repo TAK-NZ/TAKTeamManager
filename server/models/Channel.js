@@ -50,6 +50,26 @@ class Channel {
     return result.rows[0];
   }
 
+  /**
+   * The ids among `userIds` that are not in the team's Member_List (no direct or inherited membership). A team's
+   * channels take only its own members.
+   *
+   * @param {number|string} teamId
+   * @param {Array<number>} userIds
+   * @returns {Promise<number[]>}
+   */
+  static async findUsersOutsideTeam(teamId, userIds) {
+    const result = await pool.query(
+      `SELECT requested.id
+       FROM unnest($2::int[]) AS requested(id)
+       WHERE NOT EXISTS (
+         SELECT 1 FROM team_memberships tm WHERE tm.team_id = $1 AND tm.user_id = requested.id
+       )`,
+      [teamId, userIds]
+    );
+    return result.rows.map((row) => row.id);
+  }
+
   static async getByTeam(teamId) {
     const result = await pool.query('SELECT * FROM channels WHERE team_id = $1 ORDER BY is_primary DESC, name', [teamId]);
     return result.rows;
