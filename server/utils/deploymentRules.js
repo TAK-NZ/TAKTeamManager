@@ -60,6 +60,19 @@ const canRemoveOrganisation = (actor, deployment, organisationId) =>
 const nextOwner = (remaining, standing) =>
   (standing ? null : remaining.find((organisation) => !organisation.country_code)?.team_id) ?? null;
 
+/**
+ * Whether a person may leave a deployment themselves: only when their own approved request is the sole thing covering
+ * them. Otherwise their organisation put them on it, and `stayReason` says how: 'team', 'organisation' or 'added'.
+ * `covering` is the person's rows from `coverageOfUser` for one deployment.
+ */
+function leaveState(covering) {
+  const team = covering.find((c) => c.via_team_id !== null && c.via_team_id !== c.organisation_id);
+  if (team) return { canLeave: false, stayReason: 'team', stayTeam: team.via_team_name };
+  if (covering.some((c) => c.via_team_id !== null)) return { canLeave: false, stayReason: 'organisation' };
+  if (covering.length > 0 && covering.every((c) => c.requested)) return { canLeave: true };
+  return { canLeave: false, stayReason: 'added' };
+}
+
 /** The page of one deployment: Global Managers, or an org admin of a participating organisation. */
 const canViewDetail = (actor, participantIds) =>
   Boolean(actor.isGlobalManager) || (Boolean(actor.isOrgAdmin) && participantIds.includes(actor.organisationId));
@@ -100,5 +113,6 @@ module.exports = {
   canRemoveOrganisation,
   nextOwner,
   canViewDetail,
+  leaveState,
   isIsoDate
 };

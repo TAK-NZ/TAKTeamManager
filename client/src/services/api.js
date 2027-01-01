@@ -446,6 +446,8 @@ export const deploymentsAPI = {
   removeAddition: (id, additionId) => api.delete(`/deployments/${id}/additions/${additionId}`),
   requests: () => api.get('/deployments/requests'),
   requestToJoin: (id, type) => api.post(`/deployments/${id}/requests`, { type }),
+  withdrawRequest: (id, type) => api.delete(`/deployments/${id}/requests/${type}`),
+  leave: (id) => api.delete(`/deployments/${id}/me`),
   approveRequest: (requestId) => api.post(`/deployments/requests/${requestId}/approve`),
   declineRequest: (requestId) => api.post(`/deployments/requests/${requestId}/decline`),
 };

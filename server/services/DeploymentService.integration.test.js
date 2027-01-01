@@ -235,7 +235,7 @@ describe('what each role sees', () => {
     await deployments.create(await actor('paula'), { countryCode: 'JPN', endsAt: future });
     await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, teamId: ids.Liaison });
     const view = await deployments.overview(await actor('dan'));
-    expect(view.mine.map((d) => [d.countryCode, d.addedThrough])).toEqual([['CAN', 'Liaison']]);
+    expect(view.mine.map((d) => [d.countryCode, d.stayTeam])).toEqual([['CAN', 'Liaison']]);
     expect(view.organisationAlso.map((d) => d.countryCode)).toEqual(['JPN']);
     expect(await deployments.navState(await actor('dan'))).toEqual({ visible: true });
   });
@@ -516,5 +516,67 @@ describe('a country channel shared by two organisations', () => {
     await expect(deployments.setEndDate(gm, id, ids.Police, future)).rejects.toThrow('no end date');
     await deployments.removeOrganisation(gm, id, ids.Police);
     expect(await deployments.findDeployment(id)).toMatchObject({ ended_at: null, owner_team_id: null, ends_at: null });
+  });
+});
+
+describe('leaving a deployment yourself', () => {
+  const ask = async (name, id) => joinRequests.requestToJoin(await actor(name), id, 'member');
+  const approve = async (requestId) => joinRequests.approve(await actor('paula'), requestId);
+  const state = async (name) => {
+    const [mine] = (await deployments.overview(await actor(name))).mine;
+    return [mine.canLeave, mine.stayReason];
+  };
+
+  it('is for people who asked to join, and takes them off the channel', async () => {
+    const id = await createCanada();
+    await approve((await ask('pat', id)).id);
+    expect(await state('pat')).toEqual([true, undefined]);
+    expect((await deployments.detail(await actor('paula'), id)).additions.map((a) => a.requested)).toEqual([true]);
+
+    await deployments.leave(await actor('pat'), id);
+
+    expect(await members(id)).toEqual([]);
+    await expect(ask('pat', id)).resolves.toMatchObject({ id: expect.any(Number) });
+  });
+
+  it('is not for people their organisation put on it, by name, team or whole organisation', async () => {
+    const id = await createCanada();
+    const paula = await actor('paula');
+    const add = (target) => deployments.addAddition(paula, id, { organisationId: ids.Police, ...target });
+
+    await add({ userId: ids.pat, requested: true });
+    expect(await state('pat')).toEqual([false, 'added']);
+    await add({ teamId: ids.Liaison });
+    expect(await state('dan')).toEqual([false, 'team']);
+    await add({ teamId: ids.Police });
+    expect(await state('gina')).toEqual([false, 'organisation']);
+
+    await expect(deployments.leave(await actor('pat'), id)).rejects.toMatchObject({ status: 403 });
+    await expect(deployments.leave(await actor('fred'), id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('stops being possible once an admin adds the person too', async () => {
+    const id = await createCanada();
+    const paula = await actor('paula');
+    await approve((await ask('pat', id)).id);
+    await deployments.addAddition(paula, id, { organisationId: ids.Police, userId: ids.pat });
+    expect(await state('pat')).toEqual([false, 'added']);
+
+    await approve((await ask('dan', id)).id);
+    await deployments.addAddition(paula, id, { organisationId: ids.Police, teamId: ids.Liaison });
+    expect(await state('dan')).toEqual([false, 'team']);
+  });
+
+  it('lets a waiting request be withdrawn, only by its owner', async () => {
+    const id = await createCanada();
+    await ask('pat', id);
+    await expect(joinRequests.withdraw(await actor('gina'), id, 'member')).rejects.toMatchObject({ status: 404 });
+    await joinRequests.withdraw(await actor('pat'), id, 'member');
+    expect(await joinRequests.listDecidable(await actor('paula'))).toEqual([]);
+
+    await joinRequests.requestToJoin(await actor('fran'), id, 'organisation');
+    await expect(joinRequests.withdraw(await actor('fred'), id, 'organisation')).rejects.toMatchObject({ status: 403 });
+    await joinRequests.withdraw(await actor('fran'), id, 'organisation');
+    expect(await joinRequests.listDecidable(await actor('paula'))).toEqual([]);
   });
 });

@@ -106,7 +106,8 @@ async function approve(actor, requestId) {
     } else {
       await deployments.addAdditionWithClient(client, actor.userId, request.deployment_id, {
         organisationId: request.organisation_id,
-        userId: request.user_id
+        userId: request.user_id,
+        requested: true
       });
     }
     await deleteRequest(client, requestId);
@@ -123,4 +124,22 @@ async function decline(actor, requestId) {
   });
 }
 
-module.exports = { requestToJoin, listDecidable, findRequest, canDecide, approve, decline };
+/** Take back a waiting request: a person their own, an org admin the organisation's. */
+async function withdraw(actor, deploymentId, type) {
+  if (type === 'organisation' && !actor.isOrgAdmin) {
+    throw new DeploymentError(403, "Only an org admin can withdraw the organisation's request");
+  }
+  const removed = type === 'member'
+    ? await pool.query(
+        'DELETE FROM deployment_join_requests WHERE deployment_id = $1 AND user_id = $2 RETURNING id',
+        [deploymentId, actor.userId]
+      )
+    : await pool.query(
+        'DELETE FROM deployment_join_requests WHERE deployment_id = $1 AND organisation_id = $2 AND user_id IS NULL RETURNING id',
+        [deploymentId, actor.organisationId]
+      );
+  if (!removed.rows[0]) throw new DeploymentError(404, 'There is no request waiting to withdraw');
+  return { id: Number(deploymentId) };
+}
+
+module.exports = { requestToJoin, listDecidable, findRequest, canDecide, approve, decline, withdraw };
