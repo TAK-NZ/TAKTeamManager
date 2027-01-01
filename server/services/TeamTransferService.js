@@ -1,6 +1,7 @@
 const pool = require('../config/database');
 const logger = require('../config/logger').createLogger('TeamTransferService');
 const Team = require('../models/Team');
+const Channel = require('../models/Channel');
 const TeamMembershipService = require('./TeamMembershipService');
 const EventPublisher = require('./EventPublisher');
 const UserAttributesService = require('./userAttributes');
@@ -447,7 +448,8 @@ class TeamTransferService {
              WHERE cm.user_id = $1
                AND cm.channel_id = c.id
                AND NOT (c.team_id = ANY($2::int[]))
-         RETURNING c.id AS channel_id, c.authentik_group_id`,
+         RETURNING c.id AS channel_id, c.is_primary,
+                   c.authentik_group_id, c.authentik_read_group_id, c.authentik_write_group_id`,
       [userId, destinationTeamIds]
     );
 
@@ -456,6 +458,13 @@ class TeamTransferService {
 
     for (const row of revokedResult.rows) {
       revokedChannelIds.push(row.channel_id);
+      // A custom channel's members are chosen one by one, so take the person out of its groups. The team-channel
+      // reconcile below would instead give it every member of the team.
+      if (row.is_primary === false) {
+        await Channel.publishRemovalFromGroups(Channel.groupIds(row), userId, actorId, client);
+        if (row.authentik_group_id) revokedAuthentikGroupIds.push(row.authentik_group_id);
+        continue;
+      }
 
       // Requirement 7.2 -- one `remove_user_from_group` Sync_Operation per
       // revoked Channel that actually has an Authentik group to remove

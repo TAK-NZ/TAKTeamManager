@@ -14,6 +14,8 @@ const { groupName: deploymentGroupName } = require('../utils/deploymentRules');
 const { LOCATION_SHARING_DESCRIPTION_SUFFIX } = require('../config/constants');
 const router = express.Router();
 
+const NOT_A_TEAM_MEMBER_ERROR = 'Only members of this team can be added to its channels';
+
 // Get channel descriptions for user's groups
 //
 // Previously made one live Authentik HTTP call PER unique base channel
@@ -208,12 +210,19 @@ router.post('/custom', authenticateToken, authorize, [
     
     // Validate member permissions format
     for (const memberPerm of memberPermissions) {
-      if (!memberPerm.userId || !['read', 'write', 'read_write'].includes(memberPerm.permission)) {
+      if (!Number.isInteger(Number(memberPerm.userId)) || Number(memberPerm.userId) <= 0
+        || !['read', 'write', 'read_write'].includes(memberPerm.permission)) {
         return res.status(400).json({ error: 'Invalid member permission format' });
       }
     }
-    
-    const channel = await Channel.createCustomChannel(teamId, customSuffix, memberPermissions, description || null);
+    // Numbers, because the queued group change is validated as one.
+    const members = memberPermissions.map(({ userId, permission }) => ({ userId: Number(userId), permission }));
+    const outsiders = await Channel.findUsersOutsideTeam(teamId, members.map((m) => m.userId));
+    if (outsiders.length > 0) {
+      return res.status(400).json({ error: NOT_A_TEAM_MEMBER_ERROR });
+    }
+
+    const channel = await Channel.createCustomChannel(teamId, customSuffix, members, description || null);
 
     try {
       await pool.query(
@@ -303,6 +312,10 @@ router.post('/:channelId/members', authenticateToken, authorize, [
       return res.status(404).json({ error: 'Channel not found' });
     }
 
+    if ((await Channel.findUsersOutsideTeam(channel.team_id, [userId])).length > 0) {
+      return res.status(400).json({ error: NOT_A_TEAM_MEMBER_ERROR });
+    }
+
     const membership = await Channel.addMember(channelId, userId, permission);
 
     const targetGroupId = Channel.resolveGroupIdForPermission(channel, permission);
@@ -311,6 +324,10 @@ router.post('/:channelId/members', authenticateToken, authorize, [
         target_user_id: userId,
         target_group_id: targetGroupId
       }, req.user.userId);
+      // A change of permission moves the person: take them out of the channel's other groups.
+      await Channel.publishRemovalFromGroups(
+        Channel.groupIds(channel).filter((groupId) => groupId !== targetGroupId), userId, req.user.userId
+      );
     } else {
       getLogger().warn(
         { channelId, userId, permission },

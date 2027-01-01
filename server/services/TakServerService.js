@@ -3,6 +3,8 @@ const https = require('https');
 const axios = require('axios');
 const logger = require('../config/logger').createLogger('TakServerService');
 const { DEFAULT_FETCH_TIMEOUT_MS } = require('../utils/fetchWithTimeout');
+
+const GROUP_REFRESH_TIMEOUT_MS = 60_000;
 const { CircuitBreaker } = require('../utils/circuitBreaker');
 
 /**
@@ -625,6 +627,20 @@ class TakServerService {
     }
 
     return { success: true };
+  }
+
+  /**
+   * Makes TAK Server read these users' LDAP groups again and tell their connected clients. A username that is not
+   * connected is ignored. TAK Server answers 200 whether or not anything changed.
+   *
+   * Not routed through the circuit breaker: this is best-effort, and its failures must not stop revocations. It also
+   * gets a longer timeout, because TAK Server looks each connected user up in LDAP before it answers.
+   *
+   * @param {string[]} usernames - case-sensitive TAK Server usernames.
+   * @returns {Promise<void>}
+   */
+  async refreshUserGroups(usernames) {
+    await this.client.post('/Marti/api/groups/update', usernames, { timeout: GROUP_REFRESH_TIMEOUT_MS });
   }
 }
 

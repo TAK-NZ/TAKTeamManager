@@ -49,6 +49,7 @@ const fc = require('fast-check');
 const { test } = require('@fast-check/jest');
 
 const ManagedIdentifierService = require('../ManagedIdentifierService');
+const { isValidCallsignPrefix } = require('../../utils/callsignValidation');
 const {
   MAX_IDENTIFIER_ATTEMPTS,
   USERNAME_UNIQUE_CONSTRAINT,
@@ -140,7 +141,9 @@ const alphanumericCharArb = fc.constantFrom(...ALPHANUMERIC.split(''));
 
 const validPrefixArb = fc
   .array(alphanumericCharArb, { minLength: 1, maxLength: 24 })
-  .map((chars) => chars.join(''));
+  .map((chars) => chars.join(''))
+  // A prefix shaped like a Managed_Identifier's marker and body (`UAAAAAAA`) is refused, so it is not a valid one.
+  .filter((prefix) => isValidCallsignPrefix(prefix));
 
 const invalidPrefixArb = fc.constantFrom(
   '',

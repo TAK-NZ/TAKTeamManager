@@ -48,6 +48,9 @@ jest.mock('../models/Channel', () => ({
   resolveGroupIdForPermission: jest.fn(),
   getChannelCount: jest.fn(),
   createCustomChannel: jest.fn(),
+  findUsersOutsideTeam: jest.fn(async () => []),
+  groupIds: jest.fn(() => []),
+  publishRemovalFromGroups: jest.fn(),
   ChannelLimitError: class ChannelLimitError extends Error {},
   ChannelNameError: class ChannelNameError extends Error {}
 }));
@@ -577,5 +580,40 @@ describe('POST /api/channels/custom: a name that cannot be used', () => {
     expect((await request(app).post('/api/channels/custom').send(body)).status).toBe(400);
     Channel.createCustomChannel.mockRejectedValueOnce(new Error('boom'));
     expect((await request(app).post('/api/channels/custom').send(body)).status).toBe(500);
+  });
+});
+
+describe('custom channels take only members of their team', () => {
+  let app;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    app = buildApp();
+    Channel.findById.mockResolvedValue({ id: 10, team_id: 3 });
+  });
+
+  it('refuses to add someone from outside the team, before any write', async () => {
+    Channel.findUsersOutsideTeam.mockResolvedValueOnce([99]);
+    const res = await request(app).post('/api/channels/10/members').send({ userId: 99, permission: 'read' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Only members of this team can be added to its channels');
+    expect(Channel.findUsersOutsideTeam).toHaveBeenCalledWith(3, [99]);
+    expect(Channel.addMember).not.toHaveBeenCalled();
+    expect(EventPublisher.publishOperation).not.toHaveBeenCalled();
+  });
+
+  it('refuses to create a channel with someone from outside the team, before any write', async () => {
+    jest.spyOn(require('../models/Team'), 'findById').mockResolvedValue({ id: 3 });
+    Channel.getChannelCount.mockResolvedValue(0);
+    Channel.findUsersOutsideTeam.mockResolvedValueOnce([99]);
+    const res = await request(app).post('/api/channels/custom').send({
+      teamId: 3,
+      customSuffix: 'Ops',
+      memberPermissions: [{ userId: 1, permission: 'read_write' }, { userId: '99', permission: 'read' }]
+    });
+
+    expect(res.status).toBe(400);
+    expect(Channel.findUsersOutsideTeam).toHaveBeenCalledWith(3, [1, 99]);
+    expect(Channel.createCustomChannel).not.toHaveBeenCalled();
   });
 });

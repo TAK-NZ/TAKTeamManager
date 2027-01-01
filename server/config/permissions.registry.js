@@ -211,7 +211,8 @@ const routes = {
   // --- /api/channels (server/routes/channels.js) ---
   'GET /api/channels/descriptions': ['channel:read'],
   'POST /api/channels/custom': ['channel:create:custom'],
-  'GET /api/channels/team/:teamId': ['channel:read'],
+  // Seeing a team's channels follows seeing the team: 'team:read', which answers 404 for a team hidden from the caller.
+  'GET /api/channels/team/:teamId': ['team:read'],
 
   // Bugfix (Channels tab had no delete-channel or manage-members
   // action): 'channel:manage' is a row-scoped identifier -- Global_Manager,
@@ -221,10 +222,8 @@ const routes = {
   // (a statically-held identifier would satisfy `resolveAccess` outright
   // and bypass the row-scoped resolver entirely, matching every other
   // Team_Admin-scoped identifier's own comment in this file). The
-  // members-list GET reuses the existing 'channel:read' identifier
-  // instead, since it is read-only and 'channel:read' already sits in
-  // `roleDefaults.authenticated_user`.
-  'GET /api/channels/:channelId/members': ['channel:read'],
+  // members-list GET needs it too: it returns names and email addresses.
+  'GET /api/channels/:channelId/members': ['channel:manage'],
   'POST /api/channels/:channelId/members': ['channel:manage'],
   'DELETE /api/channels/:channelId/members/:userId': ['channel:manage'],
   // Bugfix (Channels tab has no edit action, and no way to add/edit a
