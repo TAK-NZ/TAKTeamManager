@@ -148,6 +148,10 @@ const InactivityJob = require('../services/InactivityJob');
 // both OWNED_GROUP_SWEEP_ENABLED and BULK_GROUP_RECONCILE_ENABLED, so it is
 // safe to start unconditionally here.
 const OwnedGroupSweepJob = require('../services/OwnedGroupSweepJob');
+const DeploymentJob = require('../services/DeploymentJob');
+const { syncDeploymentGroup } = require('../services/DeploymentGroupSync');
+const { coverageOfUser } = require('../services/deploymentCoverage');
+const { isDeploymentChannelsEnabled } = require('../config/deployments');
 // cert-expiry-notifications Requirement 5 (task 6.2): the daily
 // certificate-expiry digest job, started/stopped alongside the poll
 // loop, health server, expiry scheduler, and retention cleanup job below
@@ -535,6 +539,7 @@ class SyncWorker {
     // unconditionally (no timer/I/O at construction) like the jobs above;
     // its `start()` self-gates on the sweep + reconcile flags.
     this.ownedGroupSweepJob = new OwnedGroupSweepJob();
+    this.deploymentJob = new DeploymentJob();
 
     // cert-expiry-notifications Requirement 5 (task 6.2): constructed
     // unconditionally (like every other job above) -- opens no timer,
@@ -653,6 +658,7 @@ class SyncWorker {
     // BULK_GROUP_RECONCILE_ENABLED are both on, so this call site is
     // unconditional (matching the retention/expiry jobs' self-gating shape).
     this.ownedGroupSweepJob.start();
+    this.deploymentJob.start();
 
     // cert-expiry-notifications Requirement 5.2/5.3/5.4 (task 6.2): the
     // job's own `start()` re-checks BOTH `CERT_EXPIRY_NOTIFICATIONS_ENABLED`
@@ -814,6 +820,7 @@ class SyncWorker {
     // Authentik scaling (Phase 3): stop the anti-drift sweep alongside the
     // other scheduled jobs.
     this.ownedGroupSweepJob.stop();
+    this.deploymentJob.stop();
 
     // cert-expiry-notifications Requirement 5 (task 6.2): stopped
     // UNCONDITIONALLY -- i.e. without re-checking either flag -- mirroring
@@ -1239,6 +1246,10 @@ class SyncWorker {
         await this.deleteBchServiceAccount(payload);
         break;
         
+      case 'sync_deployment_group':
+        await this.syncDeploymentGroupOperation(payload);
+        break;
+
       case 'create_region_channel_group':
         await this.createRegionChannelGroup(payload);
         break;
@@ -2115,6 +2126,14 @@ class SyncWorker {
   // legitimate "no tier" case, and is treated as a permanent failure
   // rather than silently falling back to the old untiered `tak_Regions`
   // name.
+  /** Make one deployment's Authentik group match the people the deployment covers. */
+  async syncDeploymentGroupOperation(payload) {
+    await syncDeploymentGroup(payload.deployment_id, {
+      refreshDescription: payload.refresh_description === true,
+      db: this.pool
+    });
+  }
+
   async createRegionChannelGroup(payload) {
     const { channel_name, region_channel_id, tier } = payload;
 
@@ -4216,14 +4235,30 @@ class SyncWorker {
     // below to scope "current membership" to ONLY the groups this
     // reconcile owns, so a user's Team/Sub_Team groups (or anything
     // else) can never appear in `toRemove`.
-    const managedGroupIds = new Set([...bchReadGroupIds, ...responseGroupIds, ...coordinationGroupIds]);
+    // Overseas deployment groups: the ones covering this person are targets, every other one is removed.
+    let deploymentGroupIds = [];
+    let coveredGroupIds = [];
+    if (isDeploymentChannelsEnabled()) {
+      const groups = await this.pool.query('SELECT group_id FROM deployments WHERE group_id IS NOT NULL');
+      deploymentGroupIds = groups.rows.map((row) => row.group_id);
+      const coverage = await coverageOfUser(payload.target_user_id, this.pool);
+      coveredGroupIds = [...new Set(coverage.map((row) => row.group_id).filter(Boolean))];
+    }
+
+    const managedGroupIds = new Set([
+      ...bchReadGroupIds,
+      ...responseGroupIds,
+      ...coordinationGroupIds,
+      ...deploymentGroupIds
+    ]);
 
     // Target: BCH always, plus each tier's region groups only if the
     // Organisation's corresponding flag is true.
     const targetGroupIds = [
       ...bchReadGroupIds,
       ...(responseChannelAccess ? responseGroupIds : []),
-      ...(coordinationChannelAccess ? coordinationGroupIds : [])
+      ...(coordinationChannelAccess ? coordinationGroupIds : []),
+      ...coveredGroupIds
     ];
 
     // Current: the user's actual Authentik group memberships, fetched

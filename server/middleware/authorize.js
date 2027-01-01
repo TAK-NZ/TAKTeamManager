@@ -50,6 +50,8 @@ const TeamVisibilityService = require('../services/TeamVisibilityService');
 // delegate their Managed_User and Device-ownership checks here so those
 // rules have ONE definition shared with the routes (task 13.1).
 const DeviceManagementService = require('../services/DeviceManagementService');
+const DeploymentService = require('../services/DeploymentService');
+const deploymentRules = require('../utils/deploymentRules');
 
 /**
  * Requirement 13.7: "IF a request to the App fails authorization (403) or
@@ -265,7 +267,47 @@ async function resolveManagedUser(req) {
  * the Authentik id. Every resolver below MUST pass `req.user.userId` to
  * `Team.isAdmin`, never `req.user.id`.
  */
+/**
+ * The `deployment:*` resolvers. "Org admin" here is a direct admin of the Organisation itself, narrower than
+ * `Team.isAdmin`; the predicates are in server/utils/deploymentRules.js. A Global_Manager never reaches these.
+ */
+const deploymentActor = (req) => DeploymentService.getActor(req.user);
+
+async function resolveDeploymentManage(req) {
+  const [actor, deployment] = await Promise.all([
+    deploymentActor(req),
+    DeploymentService.findDeployment(req.params.deploymentId)
+  ]);
+  return Boolean(deployment) && deploymentRules.canManage(actor, deployment);
+}
+
+/** The organisation is named by the body (add), the query (pickers) or the stored row (remove). */
+async function resolveDeploymentPeople(req) {
+  let organisationId = Number(req.body?.organisationId ?? req.query?.organisationId);
+  if (req.params.additionId !== undefined) {
+    const result = await pool.query(
+      'SELECT organisation_id FROM deployment_additions WHERE deployment_id = $1 AND id = $2',
+      [req.params.deploymentId, req.params.additionId]
+    );
+    organisationId = result.rows[0]?.organisation_id;
+  }
+  if (!organisationId) return false;
+  return deploymentRules.canManagePeople(await deploymentActor(req), organisationId);
+}
+
 const rowScopedResolvers = {
+  'deployment:create': async (req) => deploymentRules.canCreate(await deploymentActor(req)),
+  'deployment:options': async (req) => (await deploymentActor(req)).isOrgAdmin,
+  'deployment:manage': resolveDeploymentManage,
+  'deployment:people': resolveDeploymentPeople,
+  'deployment:organisation:remove': async (req) => {
+    const [actor, deployment] = await Promise.all([
+      deploymentActor(req),
+      DeploymentService.findDeployment(req.params.deploymentId)
+    ]);
+    return Boolean(deployment) && deploymentRules.canRemoveOrganisation(actor, deployment, Number(req.params.teamId));
+  },
+
   /**
    * `team:update` — satisfied if the requesting user is a Global_Manager
    * OR is an admin (per `Team.isAdmin`) of the specific team named by the

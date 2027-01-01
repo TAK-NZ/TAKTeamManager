@@ -67,9 +67,19 @@ Four features shipped with a full backend but no client UI, and were removed out
 
 - **Vendor Time-Limited Channel Access** and the **Channel Creation Approval Workflow** — dropped `vendor_channels`, `vendor_channel_grants`, `channel_requests`, `users.is_vendor`.
 - **MOU/Document Management** (including the login-time agreement gate) — dropped `mou_documents`, `mou_signatures`; the `requireCurrentAgreement` gate middleware was deleted along with the feature.
-- **Deployment-Scoped Overseas/Domestic Channel Self-Service** — dropped `deployment_channels`; also removed the `ExpiryScheduler` that swept it (its only remaining purpose once vendor-channel expiry sweeping was already gone) and the `DEPLOYMENT_CHANNELS_ENABLED`/`EXPIRY_SCHEDULER_INTERVAL_SECONDS` env vars.
+- **Deployment-Scoped Overseas/Domestic Channel Self-Service** (replaced by [Overseas Deployments](#overseas-deployments), which shares no code or tables with it) — dropped `deployment_channels`; also removed the `ExpiryScheduler` that swept it (its only remaining purpose once vendor-channel expiry sweeping was already gone) and the `DEPLOYMENT_CHANNELS_ENABLED`/`EXPIRY_SCHEDULER_INTERVAL_SECONDS` env vars.
 - **Broadcast Email composer** — the `POST /api/communications/send` route and `BroadcastEmailService` were removed (no client caller ever existed). The template-editor and test-email routes it shared a file with are unaffected and remain in active use by `Admin.jsx`'s Email Templates tab.
 - **Database-backed TAK colour/role mapping** — the `GET`/`PUT /api/settings/tak-mappings` surface and its `Admin.jsx` tab were removed; these deployments source `TAK_COLOR_*`/`TAK_ROLE_*` from a deploy-time env file instead, so an in-app database override was a second, unsynced source of truth.
+
+## Overseas Deployments
+
+With `DEPLOYMENT_CHANNELS_ENABLED=true`, a channel `Overseas - <Country>` (Authentik group `tak_Overseas - <Country>`) can exist for each country except New Zealand. The eleven Pacific countries in `server/config/deployments.js` are **standing** (no end date, created by a Global Manager); every other country is **temporary** and needs an end date.
+
+- **Who does what.** An org admin (a direct admin of the Organisation itself, not of a Sub_Team) of a New Zealand Organisation, or a Global Manager, creates a temporary deployment. The creating Organisation owns it: its admins invite other Organisations (public ones only), change the end date and end it. Each participating Organisation's admins add their own people: a person, a team (access follows its membership) or the whole Organisation.
+- **Who is covered** is defined once, in `server/services/deploymentCoverage.js`: an active account, whose team chain contains both the adding Organisation and the added team (or who was added by name). Leaving the Organisation or being suspended removes access with no further action.
+- **Groups.** `sync_deployment_group` (`DeploymentGroupSync.js`) creates the group and replaces its members. The Sync_Worker's `DeploymentJob` repeats this every five minutes to catch changes made elsewhere; an unchanged group is not written. The per-user global channel reconcile also adds and removes deployment groups.
+- **Visibility.** Names are shown only for the viewer's own Organisation; others are head counts. New Zealand org admins see other active, listed deployments. Foreign partner Organisations (those with a `country_code`) do not, and cannot create deployments.
+- **Tables.** `deployments`, `deployment_organisations`, `deployment_additions`. An ended temporary deployment keeps its row and empty group, and creating the country again reopens it under the new owner.
 
 ## Authorization Architecture
 

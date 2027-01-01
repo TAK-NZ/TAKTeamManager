@@ -15,6 +15,7 @@ import {
   SunIcon,
   MoonIcon,
   QrCodeIcon,
+  GlobeAsiaAustraliaIcon,
   ArrowDownTrayIcon,
   UserCircleIcon,
   BellIcon
@@ -23,6 +24,7 @@ import { authAPI, requestsAPI, adminAPI, versionAPI, deviceManagementAPI } from 
 import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
 import { useDeviceManagementEnabled } from './UserDevicesModal'
 import { useTheme } from '../contexts/ThemeContext'
+import { useDeploymentsNav } from './useDeploymentsNav'
 
 // `deviceMgmtEnabled` is the runtime DEVICE_MGMT_ENABLED probe result (see
 // useDeviceManagementEnabled in UserDevicesModal.jsx): true only once the
@@ -34,7 +36,7 @@ import { useTheme } from '../contexts/ThemeContext'
 // and appear once the probe returns 200 -- acceptable for an optional
 // affordance, and the same fail-closed stance the device-action buttons on
 // the Users/Team pages already take.
-const getNavigation = (user, deviceMgmtEnabled) => {
+const getNavigation = (user, deviceMgmtEnabled, deploymentsVisible) => {
   const baseNavigation = [
     { name: 'Dashboard', href: '/dashboard', icon: HomeIcon },
     // Downloads comes before Enrollment: the workflow only runs in one
@@ -73,6 +75,10 @@ const getNavigation = (user, deviceMgmtEnabled) => {
   // gate does not widen who that count is fetched for. Placed directly
   // after Orgs & Teams (and therefore before the admin-only Users/Devices
   // entries below), rather than after them, since it is unconditional.
+  // Overseas deployments: the server decides (feature on, and something for this person to see or do).
+  if (deploymentsVisible) {
+    baseNavigation.push({ name: 'Deployments', href: '/deployments', icon: GlobeAsiaAustraliaIcon })
+  }
   baseNavigation.push({ name: 'Tasks', href: '/tasks', icon: ClipboardDocumentListIcon })
 
   // Bugfix: this gate used to check only isAdmin/is_global_manager
@@ -156,7 +162,8 @@ export default function Layout({ children, user }) {
   // the Enrollment and Devices nav entries so a device-management-off
   // deployment shows neither a dead menu item nor a broken page.
   const deviceMgmtEnabled = useDeviceManagementEnabled()
-  const navigation = getNavigation(user, deviceMgmtEnabled)
+  const deploymentsVisible = useDeploymentsNav()
+  const navigation = getNavigation(user, deviceMgmtEnabled, deploymentsVisible)
   const { theme, toggleTheme } = useTheme()
 
   // The count shown on the "Tasks" nav badge and the mobile notification

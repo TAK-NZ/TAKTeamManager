@@ -631,6 +631,26 @@ const routes = {
 };
 
 // Role-based default permission sets.
+// Overseas deployments (server/routes/deployments.js), all 404 while DEPLOYMENT_CHANNELS_ENABLED is off.
+// 'deployment:read' is held by everyone: each response is built for the viewer, and the detail page answers 404 to
+// anyone who is neither a Global_Manager nor an admin of a participating Organisation. Every other identifier is
+// resolver-gated in authorize.js, except 'deployment:admin', which only a Global_Manager's '*' satisfies.
+Object.assign(routes, {
+  'GET /api/deployments': ['deployment:read'],
+  'GET /api/deployments/nav': ['deployment:read'],
+  'GET /api/deployments/:deploymentId': ['deployment:read'],
+  'GET /api/deployments/options': ['deployment:options'],
+  'GET /api/deployments/:deploymentId/candidates': ['deployment:people'],
+  'POST /api/deployments': ['deployment:create'],
+  'POST /api/deployments/seed-standing': ['deployment:admin'],
+  'PATCH /api/deployments/:deploymentId': ['deployment:manage'],
+  'POST /api/deployments/:deploymentId/end': ['deployment:manage'],
+  'POST /api/deployments/:deploymentId/organisations': ['deployment:manage'],
+  'DELETE /api/deployments/:deploymentId/organisations/:teamId': ['deployment:organisation:remove'],
+  'POST /api/deployments/:deploymentId/additions': ['deployment:people'],
+  'DELETE /api/deployments/:deploymentId/additions/:additionId': ['deployment:people']
+});
+
 const roleDefaults = {
   // Global_Manager holds every permission identifier defined in the
   // registry (Requirement 24.2). The wildcard is treated by `resolveAccess`
@@ -653,6 +673,7 @@ const roleDefaults = {
     'user:read:own',
     'team:read:own',
     'channel:read',
+    'deployment:read',
     'global_channel:read',
     'request:read',
     'device:manage',

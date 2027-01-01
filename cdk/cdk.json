@@ -46,6 +46,9 @@
           "suspendAfterDays": 365,
           "adminSuspendAfterDays": 183,
           "reminderDays": [60, 30, 7]
+        },
+        "deploymentChannels": {
+          "enabled": false
         }
       },
       "general": {
@@ -98,6 +101,9 @@
           "suspendAfterDays": 365,
           "adminSuspendAfterDays": 183,
           "reminderDays": [60, 30, 7]
+        },
+        "deploymentChannels": {
+          "enabled": false
         }
       },
       "general": {

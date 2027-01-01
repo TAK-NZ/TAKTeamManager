@@ -13,6 +13,10 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.17
+
+- :tada: Overseas deployments: a Deployments page for creating `Overseas - <Country>` channels, inviting organisations and adding their people, with the eleven Pacific countries as standing channels. Off by default (`DEPLOYMENT_CHANNELS_ENABLED`, `app.deploymentChannels.enabled` in cdk.json).
+
 ### v2026.12.18
 
 - :rocket: The TAK role is hidden for now: on the Dashboard, the member, admin and device lists, the member edit row and the Enrollment page. People set their own role in their TAK app, so the stored one can differ from the one on the map. It is still stored and synced to Authentik, and `client/src/utils/takRoleVisibility.js` shows it again

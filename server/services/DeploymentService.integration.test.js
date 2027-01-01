@@ -1,0 +1,301 @@
+/**
+ * Overseas deployments against a real Postgres: who a deployment covers and what each role sees. The coverage rules
+ * are SQL, which mocked tests cannot see. Run explicitly, with the database on localhost:15433.
+ */
+process.env.DB_HOST = process.env.DB_HOST || 'localhost';
+process.env.DB_PORT = process.env.DB_PORT || '15433';
+process.env.DB_USER = process.env.DB_USER || 'postgres';
+process.env.DB_PASSWORD = process.env.DB_PASSWORD || 'postgres123';
+const DB_NAME = `deployment_test_${process.pid}_${Date.now()}`;
+process.env.DB_NAME = DB_NAME;
+process.env.DEPLOYMENT_CHANNELS_ENABLED = 'true';
+
+// Only authentication is replaced: authorization runs for real, against the same database.
+let mockUser = null;
+jest.mock('../middleware/auth', () => ({
+  authenticateToken: (req, res, next) => {
+    req.user = mockUser;
+    next();
+  }
+}));
+
+const path = require('path');
+const express = require('express');
+const request = require('supertest');
+const {
+  createThrowawayDatabase, dropThrowawayDatabase, runMigrationChain
+} = require('../../database/testHelpers/throwawayDatabase');
+const pool = require('../config/database');
+const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup');
+const deployments = require('./DeploymentService');
+const { membersOfDeployment, coverageOfUser } = require('./deploymentCoverage');
+
+let setupPool;
+let nextPk = 100;
+const ids = {};
+
+async function team(name, { parent = null, visibility = 'public', country = null } = {}) {
+  const { rows } = await pool.query(
+    'INSERT INTO teams (name, parent_team_id, visibility, country_code) VALUES ($1, $2, $3, $4) RETURNING id',
+    [name, parent, visibility, country]
+  );
+  ids[name] = rows[0].id;
+  return rows[0].id;
+}
+
+/** A person with their one direct membership. */
+async function person(name, teamName, { admin = false, status = 'active' } = {}) {
+  const pk = nextPk++;
+  const { rows } = await pool.query(
+    `INSERT INTO users (authentik_user_id, username, email, first_name, account_status)
+     VALUES ($1, $2, $3, $2, $4) RETURNING id`,
+    [pk, name, `${name}@example.org`, status]
+  );
+  await pool.query('INSERT INTO team_memberships (user_id, team_id, role) VALUES ($1, $2, $3)',
+    [rows[0].id, ids[teamName], admin ? 'admin' : 'member']);
+  ids[name] = rows[0].id;
+  ids[`${name}.pk`] = String(pk);
+}
+
+const move = (name, teamName) =>
+  pool.query('UPDATE team_memberships SET team_id = $2 WHERE user_id = $1', [ids[name], ids[teamName]]);
+
+const actor = (name, gm = false) => deployments.getActor({ userId: ids[name], is_global_manager: gm });
+const members = async (id) => (await membersOfDeployment(id)).sort();
+const pks = (...names) => names.map((n) => ids[`${n}.pk`]).sort();
+const future = '2099-01-01';
+
+beforeAll(async () => {
+  setupPool = await createThrowawayDatabase(DB_NAME, 'DeploymentService.integration.test.js');
+  runMigrationChain(DB_NAME, path.join(__dirname, '..', '..', 'database', 'migrations'));
+}, 60000);
+
+afterAll(async () => {
+  await pool.end();
+  await setupPool.end();
+  await dropThrowawayDatabase(DB_NAME);
+});
+
+beforeEach(async () => {
+  await deleteAuditLogs(pool, 'DELETE FROM audit_logs');
+  for (const table of ['deployments', 'sync_operations', 'team_memberships', 'users', 'teams']) {
+    await pool.query(`DELETE FROM ${table}`);
+  }
+  await team('Police');
+  await team('Liaison', { parent: ids.Police });
+  await team('Dive', { parent: ids.Liaison });
+  await team('Fire');
+  await team('Secret', { visibility: 'private' });
+  await team('TongaPolice', { country: 'TON' });
+  await person('paula', 'Police', { admin: true });
+  await person('pat', 'Police');
+  await person('lee', 'Liaison', { admin: true });
+  await person('dan', 'Dive');
+  await person('sue', 'Dive', { status: 'suspended' });
+  await person('fran', 'Fire', { admin: true });
+  await person('fred', 'Fire');
+  await person('sam', 'Secret', { admin: true });
+  await person('tina', 'TongaPolice', { admin: true });
+  await person('gina', 'Police');
+});
+
+const createCanada = async (extra = {}) =>
+  (await deployments.create(await actor('paula'), { countryCode: 'CAN', endsAt: future, ...extra })).id;
+
+describe('who a deployment covers', () => {
+  it('covers nobody until an organisation adds people', async () => {
+    const id = await createCanada({ invite: [ids.Fire] });
+    expect(await members(id)).toEqual([]);
+  });
+
+  it('follows a team and its sub-teams, without suspended accounts', async () => {
+    const id = await createCanada();
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, teamId: ids.Liaison });
+    expect(await members(id)).toEqual(pks('lee', 'dan'));
+    await move('pat', 'Dive');
+    expect(await members(id)).toEqual(pks('lee', 'dan', 'pat'));
+  });
+
+  it('adds one person, and drops them when they leave the organisation', async () => {
+    const id = await createCanada();
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, userId: ids.pat });
+    expect(await members(id)).toEqual(pks('pat'));
+    await move('pat', 'Fire');
+    expect(await members(id)).toEqual([]);
+  });
+
+  it('keeps a person while any addition still covers them', async () => {
+    const id = await createCanada();
+    const paula = await actor('paula');
+    const everyone = await deployments.addAddition(paula, id, { organisationId: ids.Police, teamId: ids.Police });
+    await deployments.addAddition(paula, id, { organisationId: ids.Police, userId: ids.dan });
+    expect(await members(id)).toEqual(pks('paula', 'pat', 'lee', 'dan', 'gina'));
+    await deployments.removeAddition(paula, id, everyone.id);
+    expect(await members(id)).toEqual(pks('dan'));
+  });
+
+  it("refuses another organisation's people and teams", async () => {
+    const id = await createCanada({ invite: [ids.Fire] });
+    const paula = await actor('paula');
+    await expect(deployments.addAddition(paula, id, { organisationId: ids.Police, userId: ids.fred }))
+      .rejects.toThrow('That person does not belong to this organisation');
+    await expect(deployments.addAddition(paula, id, { organisationId: ids.Police, teamId: ids.Fire }))
+      .rejects.toThrow('That team does not belong to this organisation');
+  });
+
+  it("removes an organisation's people with the organisation, and everyone when it ends", async () => {
+    const id = await createCanada({ invite: [ids.Fire] });
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, userId: ids.pat });
+    await deployments.addAddition(await actor('fran'), id, { organisationId: ids.Fire, userId: ids.fred });
+    await deployments.removeOrganisation(await actor('paula'), id, ids.Fire);
+    expect(await members(id)).toEqual(pks('pat'));
+    await deployments.end(await actor('paula'), id);
+    expect(await members(id)).toEqual([]);
+    expect(await coverageOfUser(ids.pat)).toEqual([]);
+  });
+
+  it('enqueues a group sync for each change', async () => {
+    const id = await createCanada();
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, userId: ids.pat });
+    const { rows } = await pool.query("SELECT payload FROM sync_operations WHERE operation_type = 'sync_deployment_group'");
+    expect(rows.map((r) => r.payload.deployment_id)).toEqual([id, id]);
+  });
+});
+
+describe('creating', () => {
+  it('only an admin of the organisation itself counts, not of a sub-team', async () => {
+    expect((await actor('paula')).isOrgAdmin).toBe(true);
+    expect(await actor('lee')).toMatchObject({ isOrgAdmin: false, organisationId: ids.Police });
+  });
+
+  it('allows one active deployment per country, and reopens an ended one empty under the new owner', async () => {
+    const id = await createCanada();
+    await expect(deployments.create(await actor('fran'), { countryCode: 'CAN', endsAt: future }))
+      .rejects.toMatchObject({ status: 409 });
+    await deployments.end(await actor('paula'), id);
+    const again = await deployments.create(await actor('fran'), { countryCode: 'CAN', endsAt: future });
+    expect(again).toEqual({ id, reopened: true });
+    const found = await deployments.findDeployment(id);
+    expect(found).toMatchObject({ owner_team_id: ids.Fire, ends_at: future, ended_at: null });
+    expect(await members(id)).toEqual([]);
+  });
+
+  it('keeps standing channels for a Global Manager, and rejects New Zealand and past dates', async () => {
+    const paula = await actor('paula');
+    await expect(deployments.create(paula, { countryCode: 'TON' })).rejects.toMatchObject({ status: 403 });
+    await expect(deployments.create(paula, { countryCode: 'NZL', endsAt: future })).rejects.toMatchObject({ status: 400 });
+    await expect(deployments.create(paula, { countryCode: 'CAN', endsAt: '2001-01-01' })).rejects.toThrow('today or later');
+    const gm = await actor('gina', true);
+    expect(await deployments.seedStanding(gm)).toEqual({ created: 11 });
+    expect(await deployments.seedStanding(gm)).toEqual({ created: 0 });
+  });
+
+  it('lets an org admin invite public organisations only', async () => {
+    await expect(createCanada({ invite: [ids.Secret] })).rejects.toThrow('private organisation');
+    const id = await createCanada();
+    await deployments.invite(await actor('gina', true), id, ids.Secret);
+    expect((await deployments.detail(await actor('sam'), id)).organisations.map((o) => o.name))
+      .toEqual(['Police', 'Secret']);
+  });
+});
+
+describe('what each role sees', () => {
+  it('shows names only for the viewer\'s own organisation, and head counts for others', async () => {
+    const id = await createCanada({ invite: [ids.Fire] });
+    await deployments.addAddition(await actor('fran'), id, { organisationId: ids.Fire, userId: ids.fred });
+    const owner = await deployments.detail(await actor('paula'), id);
+    expect(owner.additions).toEqual([]);
+    expect(owner.organisations.find((o) => o.name === 'Fire').people).toBe(1);
+    const fire = await deployments.detail(await actor('fran'), id);
+    expect(fire.additions.map((a) => [a.type, a.name, a.people])).toEqual([['person', 'fred', 1]]);
+    expect(fire.canManage).toBe(false);
+  });
+
+  it('answers 404 to a member and to an organisation that is not taking part', async () => {
+    const id = await createCanada();
+    await expect(deployments.detail(await actor('pat'), id)).rejects.toMatchObject({ status: 404 });
+    await expect(deployments.detail(await actor('fran'), id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('lists other deployments to New Zealand org admins only, without unlisted ones', async () => {
+    await createCanada();
+    await deployments.create(await actor('paula'), { countryCode: 'JPN', endsAt: future, listed: false });
+    expect((await deployments.overview(await actor('fran'))).otherDeployments.map((d) => d.countryCode))
+      .toEqual(['CAN']);
+    expect((await deployments.overview(await actor('tina'))).otherDeployments).toEqual([]);
+    const memberView = await deployments.overview(await actor('fred'));
+    expect(memberView.otherDeployments).toBeUndefined();
+    expect(await deployments.navState(await actor('fred'))).toEqual({ visible: false });
+  });
+
+  it('shows a member their own deployments and what else their organisation is on', async () => {
+    const id = await createCanada();
+    await deployments.create(await actor('paula'), { countryCode: 'JPN', endsAt: future });
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, teamId: ids.Liaison });
+    const view = await deployments.overview(await actor('dan'));
+    expect(view.mine.map((d) => [d.countryCode, d.addedThrough])).toEqual([['CAN', 'Liaison']]);
+    expect(view.organisationAlso.map((d) => d.countryCode)).toEqual(['JPN']);
+    expect(await deployments.navState(await actor('dan'))).toEqual({ visible: true });
+  });
+});
+
+describe('the routes and their authorization', () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/deployments', require('../routes/deployments'));
+
+  const as = (name, gm = false) => {
+    mockUser = { id: ids[name], userId: ids[name], is_global_manager: gm };
+    return request(app);
+  };
+  const create = (name, body = {}) => as(name).post('/api/deployments').send({ countryCode: 'CAN', endsAt: future, ...body });
+
+  it('answers 404 while the feature is off', async () => {
+    process.env.DEPLOYMENT_CHANNELS_ENABLED = 'TRUE';
+    try {
+      expect((await as('paula').get('/api/deployments')).status).toBe(404);
+    } finally {
+      process.env.DEPLOYMENT_CHANNELS_ENABLED = 'true';
+    }
+  });
+
+  it('lets only an admin of a New Zealand organisation (or a Global Manager) create', async () => {
+    for (const name of ['pat', 'lee', 'tina']) expect((await create(name)).status).toBe(403);
+    expect((await create('paula')).status).toBe(201);
+    expect((await as('paula').post('/api/deployments/seed-standing')).status).toBe(403);
+    expect((await as('gina', true).post('/api/deployments/seed-standing')).status).toBe(200);
+  });
+
+  it('lets only the owner manage, and each organisation change only its own people', async () => {
+    const { id } = (await create('paula', { invite: [ids.Fire] })).body;
+    const url = `/api/deployments/${id}`;
+
+    expect((await as('fran').patch(url).send({ endsAt: '2099-02-01' })).status).toBe(403);
+    expect((await as('fran').post(`${url}/end`)).status).toBe(403);
+    expect((await as('fran').post(`${url}/organisations`).send({ teamId: ids.TongaPolice })).status).toBe(403);
+    expect((await as('paula').patch(url).send({ endsAt: '2099-02-01' })).status).toBe(200);
+
+    const add = (name, organisationId, userId) => as(name).post(`${url}/additions`).send({ organisationId, userId });
+    expect((await add('fran', ids.Police, ids.pat)).status).toBe(403);
+    expect((await add('paula', ids.Fire, ids.fred)).status).toBe(403);
+    expect((await add('pat', ids.Police, ids.pat)).status).toBe(403);
+    const added = await add('fran', ids.Fire, ids.fred);
+    expect(added.status).toBe(201);
+    expect((await as('paula').delete(`${url}/additions/${added.body.id}`)).status).toBe(403);
+    expect((await as('fran').delete(`${url}/additions/${added.body.id}`)).status).toBe(200);
+
+    expect((await as('fran').get(`${url}/candidates?organisationId=${ids.Police}`)).status).toBe(403);
+    expect((await as('fran').get(`${url}/candidates?organisationId=${ids.Fire}`)).body.users.map((u) => u.username))
+      .toEqual(['fran', 'fred']);
+
+    // An organisation withdraws itself; the owner cannot be removed.
+    expect((await as('fran').delete(`${url}/organisations/${ids.Police}`)).status).toBe(403);
+    expect((await as('fran').delete(`${url}/organisations/${ids.Fire}`)).status).toBe(200);
+    expect((await as('paula').delete(`${url}/organisations/${ids.Police}`)).status).toBe(403);
+  });
+
+  it('says what is wrong with bad input', async () => {
+    const res = await create('paula', { endsAt: '2001-01-01' });
+    expect([res.status, res.body.error]).toEqual([400, 'The end date must be today or later']);
+  });
+});

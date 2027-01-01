@@ -531,6 +531,7 @@ describe('Property 3: Payload validation failures never schedule a retry', () =>
     assign_user_to_global_channels: 'assignUserToGlobalChannels',
     deactivate_global_channel: 'deactivateGlobalChannel',
     sync_existing_global_channels: 'syncExistingGlobalChannels',
+    sync_deployment_group: 'syncDeploymentGroupOperation',
     // region-channel-tiers: enqueued by PUT /api/teams/:teamId/channel-access.
     resync_org_channel_tier_access: 'resyncOrgChannelTierAccess',
     cleanup_orphaned_authentik_user: 'cleanupOrphanedAuthentikUser',

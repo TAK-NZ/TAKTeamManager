@@ -427,6 +427,24 @@ export const syncAPI = {
   triggerUserSync: () => api.post('/sync/users'),
 };
 
+// Overseas deployments (server/routes/deployments.js). Every call answers 404 while the feature is off; `nav` is
+// also the probe the menu uses.
+export const deploymentsAPI = {
+  overview: () => api.get('/deployments'),
+  nav: () => api.get('/deployments/nav'),
+  detail: (id) => api.get(`/deployments/${id}`),
+  options: () => api.get('/deployments/options'),
+  create: (data) => api.post('/deployments', data),
+  seedStanding: () => api.post('/deployments/seed-standing'),
+  update: (id, data) => api.patch(`/deployments/${id}`, data),
+  end: (id) => api.post(`/deployments/${id}/end`),
+  invite: (id, teamId) => api.post(`/deployments/${id}/organisations`, { teamId }),
+  removeOrganisation: (id, teamId) => api.delete(`/deployments/${id}/organisations/${teamId}`),
+  candidates: (id, organisationId) => api.get(`/deployments/${id}/candidates`, { params: { organisationId } }),
+  addAddition: (id, data) => api.post(`/deployments/${id}/additions`, data),
+  removeAddition: (id, additionId) => api.delete(`/deployments/${id}/additions/${additionId}`),
+};
+
 export const globalChannelsAPI = {
   getBchChannels: () => api.get('/global-channels/bch'),
   getRegionChannels: () => api.get('/global-channels/region'),

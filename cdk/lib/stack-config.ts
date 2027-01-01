@@ -95,6 +95,14 @@ export interface ContextEnvironmentConfig {
       /** How many days before the suspension date each reminder is sent. */
       reminderDays: number[];
     };
+    /**
+     * Overseas deployment channels (the Deployments page and their Authentik groups). Off unless `enabled`;
+     * `--context deploymentChannelsEnabled=true` switches it on for one deploy. Every value is required
+     * (`lib/utils/deployments.ts`).
+     */
+    deploymentChannels: {
+      enabled: boolean;
+    };
   };
 
   /**
