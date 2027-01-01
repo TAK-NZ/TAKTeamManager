@@ -1,3 +1,4 @@
+import { SHOW_TAK_ROLE } from '../utils/takRoleVisibility'
 import { useState, useEffect, useMemo } from 'react'
 import React from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
@@ -2265,7 +2266,7 @@ export default function TeamDetail({ user, refreshUser }) {
                           applies. */}
                       <div>
                         <p className="text-gray-900 dark:text-gray-100">{member.tak_callsign || '-'}</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{member.tak_role || 'Team Member'}</p>
+                        {SHOW_TAK_ROLE && <p className="text-xs text-gray-500 dark:text-gray-400">{member.tak_role || 'Team Member'}</p>}
                       </div>
                       {canManageTeam && (
                         <MemberActions
@@ -2326,7 +2327,7 @@ export default function TeamDetail({ user, refreshUser }) {
                       Role
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      TAK Callsign & Role
+                      {SHOW_TAK_ROLE ? 'TAK Callsign & Role' : 'TAK Callsign'}
                     </th>
                     <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                       Actions
@@ -2402,7 +2403,7 @@ export default function TeamDetail({ user, refreshUser }) {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm">
                           <p className="text-gray-900 dark:text-gray-100">{member.tak_callsign || '-'}</p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{member.tak_role || 'Team Member'}</p>
+                          {SHOW_TAK_ROLE && <p className="text-xs text-gray-500 dark:text-gray-400">{member.tak_role || 'Team Member'}</p>}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                           {canManageTeam && (
@@ -2483,7 +2484,7 @@ export default function TeamDetail({ user, refreshUser }) {
                       )}
                       <div>
                         <p className="text-gray-900 dark:text-gray-100">{admin.tak_callsign || '-'}</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{admin.tak_role || 'Team Member'}</p>
+                        {SHOW_TAK_ROLE && <p className="text-xs text-gray-500 dark:text-gray-400">{admin.tak_role || 'Team Member'}</p>}
                       </div>
                       {canManageTeam && (
                         <AdminActions
@@ -2517,7 +2518,7 @@ export default function TeamDetail({ user, refreshUser }) {
                       Role
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      TAK Callsign & Role
+                      {SHOW_TAK_ROLE ? 'TAK Callsign & Role' : 'TAK Callsign'}
                     </th>
                     <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                       Actions
@@ -2569,7 +2570,7 @@ export default function TeamDetail({ user, refreshUser }) {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm">
                           <p className="text-gray-900 dark:text-gray-100">{admin.tak_callsign || '-'}</p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{admin.tak_role || 'Team Member'}</p>
+                          {SHOW_TAK_ROLE && <p className="text-xs text-gray-500 dark:text-gray-400">{admin.tak_role || 'Team Member'}</p>}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                           {canManageTeam && (
