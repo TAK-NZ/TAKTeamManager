@@ -94,7 +94,7 @@ export default function JointChannelFormDialog({ isGlobalManager, organisation, 
             {!isGlobalManager && ' A private organisation is not listed: it has to create the channel and invite you.'}
           </p>
         </fieldset>
-        <Field id="joint-end" label="End date" hint="Required, at most 12 months away. Everyone is removed after this day.">
+        <Field id="joint-end" label="End date" hint="Required, at most 12 months from today. You can extend it later, as often as needed, before the channel ends. Everyone is removed after this day.">
           <input
             id="joint-end" type="date" className="input" required
             min={options?.earliestEndDate} max={options?.latestEndDate}

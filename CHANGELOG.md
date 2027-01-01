@@ -21,7 +21,7 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 - :tada: Joint channels: a Joint Channels page where organisations share a private, time-limited `Joint - <name>` channel that other organisations cannot see. Each organisation adds its own teams and people. On in both cdk.json profiles (`app.jointChannels.enabled`, or `--context jointChannelsEnabled=false` to switch it off).
 - :tada: A new organisation joins a channel that has people on it only once each of those organisations approves, on the Tasks page.
 - :tada: Sharing a private team asks for confirmation first, naming what the others will see.
-- :tada: Joint channels end on their end date (at most 12 months ahead), with reminders 14 and 3 days before.
+- :tada: Joint channels end on their end date (at most 12 months ahead, and extendable), with reminders 14 and 3 days before.
 
 ### v2026.12.23
 

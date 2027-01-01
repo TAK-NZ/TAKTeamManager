@@ -74,7 +74,7 @@ function EditDialog({ channel, onSave, onClose }) {
       }
     >
       <form id="joint-edit" onSubmit={submit} className="space-y-4">
-        <Field id="joint-edit-end" label="End date" hint="At most 12 months away. Everyone is removed after this day.">
+        <Field id="joint-edit-end" label="End date" hint="At most 12 months from today. You can extend it again later, as long as the channel has not ended. Everyone is removed after this day.">
           <input
             id="joint-edit-end" type="date" className="input" required min={todayIso()} max={channel.latestEndDate}
             value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })}
