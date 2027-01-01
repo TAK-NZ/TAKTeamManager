@@ -16,6 +16,7 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 ### v2026.12.17
 
 - :tada: Overseas deployments: a Deployments page for creating `Overseas - <Country>` channels, inviting organisations and adding their people, with the eleven Pacific countries as standing channels. Off by default (`DEPLOYMENT_CHANNELS_ENABLED`, `app.deploymentChannels.enabled` in cdk.json).
+- :tada: Members and organisations can ask to join a deployment; the right admin approves on the Tasks page or the deployment's page.
 
 ### v2026.12.18
 

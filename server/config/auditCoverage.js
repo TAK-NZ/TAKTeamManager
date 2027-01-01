@@ -103,6 +103,9 @@ const auditCoverage = {
   'DELETE /api/deployments/:deploymentId/organisations/:teamId': { action: 'deployment.remove_organisation' },
   'POST /api/deployments/:deploymentId/additions': { action: 'deployment.add_people' },
   'DELETE /api/deployments/:deploymentId/additions/:additionId': { action: 'deployment.remove_people' },
+  'POST /api/deployments/:deploymentId/requests': { action: 'deployment.request_join' },
+  'POST /api/deployments/requests/:requestId/approve': { action: 'deployment.request_approve' },
+  'POST /api/deployments/requests/:requestId/decline': { action: 'deployment.request_decline' },
   // ---- orgDomains.js ----
   'PUT /api/orgs/:orgId/domains': { action: 'org_domains.update' },
   'PUT /api/admin/excluded-domains': { action: 'excluded_domains.update' },

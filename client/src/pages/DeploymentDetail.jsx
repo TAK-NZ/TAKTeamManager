@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { ArrowLeftIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { deploymentsAPI } from '../services/api'
 import FormattedDate, { DATE_PRECISION } from '../components/FormattedDate'
+import DeploymentRequests from '../components/DeploymentRequests'
 import { Badge, DataList, EndDate, Field, LinkButton, Modal, Section, TypeBadge, errorText, ownerName, todayIso } from '../components/DeploymentParts'
 
 const ADDITION_TYPES = { person: 'Person', team: 'Team (follows its members)', organisation: 'Whole organisation' }
@@ -189,6 +190,8 @@ export default function DeploymentDetail() {
           </div>
         )}
       </div>
+
+      {!ended && <DeploymentRequests deploymentId={deployment.id} onDecided={load} />}
 
       {!ended && (
         <Section

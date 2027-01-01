@@ -443,6 +443,10 @@ export const deploymentsAPI = {
   candidates: (id, organisationId) => api.get(`/deployments/${id}/candidates`, { params: { organisationId } }),
   addAddition: (id, data) => api.post(`/deployments/${id}/additions`, data),
   removeAddition: (id, additionId) => api.delete(`/deployments/${id}/additions/${additionId}`),
+  requests: () => api.get('/deployments/requests'),
+  requestToJoin: (id, type) => api.post(`/deployments/${id}/requests`, { type }),
+  approveRequest: (requestId) => api.post(`/deployments/requests/${requestId}/approve`),
+  declineRequest: (requestId) => api.post(`/deployments/requests/${requestId}/decline`),
 };
 
 export const globalChannelsAPI = {

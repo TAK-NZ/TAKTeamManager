@@ -648,7 +648,12 @@ Object.assign(routes, {
   'POST /api/deployments/:deploymentId/organisations': ['deployment:manage'],
   'DELETE /api/deployments/:deploymentId/organisations/:teamId': ['deployment:organisation:remove'],
   'POST /api/deployments/:deploymentId/additions': ['deployment:people'],
-  'DELETE /api/deployments/:deploymentId/additions/:additionId': ['deployment:people']
+  'DELETE /api/deployments/:deploymentId/additions/:additionId': ['deployment:people'],
+  // Anyone may ask to join (the service decides what they may ask for); deciding is resolver-gated.
+  'GET /api/deployments/requests': ['deployment:read'],
+  'POST /api/deployments/:deploymentId/requests': ['deployment:read'],
+  'POST /api/deployments/requests/:requestId/approve': ['deployment:request:decide'],
+  'POST /api/deployments/requests/:requestId/decline': ['deployment:request:decide']
 });
 
 const roleDefaults = {

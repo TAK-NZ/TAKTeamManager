@@ -19,7 +19,11 @@ vi.mock('../services/api', () => ({
     addAddition: vi.fn(),
     removeAddition: vi.fn(),
     end: vi.fn(),
-    seedStanding: vi.fn()
+    seedStanding: vi.fn(),
+    requests: vi.fn().mockResolvedValue({ data: { requests: [] } }),
+    requestToJoin: vi.fn(),
+    approveRequest: vi.fn(),
+    declineRequest: vi.fn()
   }
 }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }))
@@ -39,6 +43,7 @@ let root
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   vi.clearAllMocks()
+  deploymentsAPI.requests.mockResolvedValue({ data: { requests: [] } })
   container = document.createElement('div')
   document.body.appendChild(container)
 })
@@ -120,6 +125,18 @@ describe('Deployments', () => {
     })
   })
 
+  it('asks to join a deployment the organisation is on', async () => {
+    deploymentsAPI.overview.mockResolvedValue({
+      data: { ...member, mine: [], organisationAlso: [{ ...canada, requestedAt: null }] }
+    })
+    deploymentsAPI.requestToJoin.mockResolvedValue({ data: { id: 1 } })
+    await renderAt('/deployments')
+
+    await click(all('button').find((b) => b.textContent.startsWith('Ask to join')))
+
+    expect(deploymentsAPI.requestToJoin).toHaveBeenCalledWith(3, 'member')
+  })
+
   it('says so when the feature is off', async () => {
     deploymentsAPI.overview.mockRejectedValue({ response: { status: 404 } })
     await renderAt('/deployments')
@@ -163,6 +180,24 @@ describe('DeploymentDetail', () => {
     await click(button('Add everyone'))
 
     expect(deploymentsAPI.addAddition).toHaveBeenCalledWith(3, { organisationId: 2, teamId: 2 })
+  })
+
+  it("approves a waiting request on the deployment's page", async () => {
+    deploymentsAPI.detail.mockResolvedValue({ data: detail })
+    deploymentsAPI.requests.mockResolvedValue({
+      data: { requests: [
+        { id: 5, deploymentId: 3, type: 'member', who: 'Jordan Lee', organisationName: 'Police', requestedAt: '2027-08-14T00:00:00Z' },
+        { id: 6, deploymentId: 99, type: 'member', who: 'Someone Else', organisationName: 'Police', requestedAt: '2027-08-14T00:00:00Z' }
+      ] }
+    })
+    deploymentsAPI.approveRequest.mockResolvedValue({ data: {} })
+    await renderAt('/deployments/3')
+
+    expect(text()).toContain('Jordan Lee')
+    expect(text()).not.toContain('Someone Else')
+    await click(all('button').find((b) => b.textContent.startsWith('Approve')))
+
+    expect(deploymentsAPI.approveRequest).toHaveBeenCalledWith(5)
   })
 
   it('answers with "not found" for a deployment the viewer may not open', async () => {

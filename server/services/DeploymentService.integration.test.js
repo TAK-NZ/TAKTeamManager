@@ -29,6 +29,7 @@ const pool = require('../config/database');
 const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup');
 const deployments = require('./DeploymentService');
 const { membersOfDeployment, coverageOfUser } = require('./deploymentCoverage');
+const joinRequests = require('./DeploymentRequestService');
 
 let setupPool;
 let nextPk = 100;
@@ -292,6 +293,46 @@ describe('the routes and their authorization', () => {
     expect((await as('fran').delete(`${url}/organisations/${ids.Police}`)).status).toBe(403);
     expect((await as('fran').delete(`${url}/organisations/${ids.Fire}`)).status).toBe(200);
     expect((await as('paula').delete(`${url}/organisations/${ids.Police}`)).status).toBe(403);
+  });
+
+  it('needs the right admin to approve a request to join', async () => {
+    const { id } = (await create('paula')).body;
+    const ask = (name, type) => as(name).post(`/api/deployments/${id}/requests`).send({ type });
+
+    // Fire is not on it: a member cannot ask, its admin can ask for the organisation.
+    expect((await ask('fred', 'member')).status).toBe(404);
+    expect((await ask('fred', 'organisation')).status).toBe(403);
+    expect((await ask('tina', 'organisation')).status).toBe(404);
+    const organisation = await ask('fran', 'organisation');
+    expect(organisation.status).toBe(201);
+    expect((await ask('fran', 'organisation')).status).toBe(409);
+    expect((await as('fran').post(`/api/deployments/requests/${organisation.body.id}/approve`)).status).toBe(403);
+    expect((await as('paula').get('/api/deployments/requests')).body.requests.map((r) => [r.type, r.who]))
+      .toEqual([['organisation', 'Fire']]);
+    expect((await as('paula').post(`/api/deployments/requests/${organisation.body.id}/approve`)).status).toBe(200);
+
+    // Now a Fire member can ask, and only Fire's admin decides it.
+    const member = await ask('fred', 'member');
+    expect(member.status).toBe(201);
+    expect((await as('paula').post(`/api/deployments/requests/${member.body.id}/approve`)).status).toBe(403);
+    expect((await as('fran').post(`/api/deployments/requests/${member.body.id}/approve`)).status).toBe(200);
+    expect(await members(id)).toEqual(pks('fred'));
+    expect((await ask('fred', 'member')).status).toBe(409);
+    expect((await as('fran').get('/api/deployments/requests')).body.requests).toEqual([]);
+  });
+
+  it('drops waiting requests that a change settles, and offers "ask to join" for a taken country', async () => {
+    const { id } = (await create('paula')).body;
+    const taken = await create('fran');
+    expect([taken.status, taken.body.deploymentId]).toEqual([409, id]);
+
+    await as('fran').post(`/api/deployments/${id}/requests`).send({ type: 'organisation' });
+    await deployments.invite(await actor('gina', true), id, ids.Fire);
+    expect(await joinRequests.listDecidable(await actor('gina', true))).toEqual([]);
+
+    await as('fred').post(`/api/deployments/${id}/requests`).send({ type: 'member' });
+    await deployments.end(await actor('paula'), id);
+    expect(await joinRequests.listDecidable(await actor('gina', true))).toEqual([]);
   });
 
   it('says what is wrong with bad input', async () => {

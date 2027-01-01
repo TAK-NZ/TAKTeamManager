@@ -52,6 +52,7 @@ const TeamVisibilityService = require('../services/TeamVisibilityService');
 const DeviceManagementService = require('../services/DeviceManagementService');
 const DeploymentService = require('../services/DeploymentService');
 const deploymentRules = require('../utils/deploymentRules');
+const DeploymentRequestService = require('../services/DeploymentRequestService');
 
 /**
  * Requirement 13.7: "IF a request to the App fails authorization (403) or
@@ -296,6 +297,13 @@ async function resolveDeploymentPeople(req) {
 }
 
 const rowScopedResolvers = {
+  'deployment:request:decide': async (req) => {
+    const [actor, request] = await Promise.all([
+      deploymentActor(req),
+      DeploymentRequestService.findRequest(req.params.requestId)
+    ]);
+    return Boolean(request) && DeploymentRequestService.canDecide(actor, request);
+  },
   'deployment:create': async (req) => deploymentRules.canCreate(await deploymentActor(req)),
   'deployment:options': async (req) => (await deploymentActor(req)).isOrgAdmin,
   'deployment:manage': resolveDeploymentManage,

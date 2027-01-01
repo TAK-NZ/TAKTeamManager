@@ -136,8 +136,26 @@ async function loadAll(db = pool) {
 const byName = (a, b) => a.name.localeCompare(b.name);
 
 /** The Deployments page for this viewer. Each section is present only for the roles that may see it. */
+/** When this viewer (`member`) or their organisation (`organisation`) asked to join each deployment. */
+async function pendingRequests(actor) {
+  const result = await pool.query(
+    `SELECT deployment_id, user_id, requested_at FROM deployment_join_requests
+     WHERE user_id = $1 OR (user_id IS NULL AND organisation_id = $2)`,
+    [actor.userId, actor.organisationId]
+  );
+  const byDeployment = (rows) => new Map(rows.map((r) => [r.deployment_id, r.requested_at]));
+  return {
+    member: byDeployment(result.rows.filter((r) => r.user_id !== null)),
+    organisation: byDeployment(result.rows.filter((r) => r.user_id === null))
+  };
+}
+
 async function overview(actor) {
-  const [all, coverage] = await Promise.all([loadAll(), coverageOfUser(actor.userId)]);
+  const [all, coverage, requested] = await Promise.all([
+    loadAll(),
+    coverageOfUser(actor.userId),
+    pendingRequests(actor)
+  ]);
   const mineIds = new Set(coverage.map((c) => c.deployment_id));
   const active = all.filter((d) => !d.row.ended_at);
   const ours = (d) => actor.organisationId !== null && d.organisationIds.includes(actor.organisationId);
@@ -157,7 +175,10 @@ async function overview(actor) {
     canCreate: rules.canCreate(actor),
     organisation: actor.organisationId ? { id: actor.organisationId, name: actor.organisationName } : null,
     mine,
-    organisationAlso: active.filter((d) => ours(d) && !mineIds.has(d.row.id)).map((d) => present(d.row)).sort(byName)
+    organisationAlso: active
+      .filter((d) => ours(d) && !mineIds.has(d.row.id))
+      .map((d) => ({ ...present(d.row), requestedAt: requested.member.get(d.row.id) || null }))
+      .sort(byName)
   };
 
   if (actor.isOrgAdmin) {
@@ -171,7 +192,10 @@ async function overview(actor) {
       .sort(byName);
     // Foreign partner organisations do not see where New Zealand agencies are deployed.
     result.otherDeployments = actor.isNzOrganisation
-      ? active.filter((d) => !ours(d) && d.row.listed).map((d) => present(d.row)).sort(byName)
+      ? active
+          .filter((d) => !ours(d) && d.row.listed)
+          .map((d) => ({ ...present(d.row), requestedAt: requested.organisation.get(d.row.id) || null }))
+          .sort(byName)
       : [];
   }
 
@@ -275,12 +299,18 @@ async function requireInvitable(actor, teamId, client) {
   return organisation;
 }
 
-const addParticipant = (client, deploymentId, teamId, actorUserId) =>
-  client.query(
+/** Joining settles any request the organisation had waiting. */
+async function addParticipant(client, deploymentId, teamId, actorUserId) {
+  await client.query(
     `INSERT INTO deployment_organisations (deployment_id, team_id, invited_by) VALUES ($1, $2, $3)
      ON CONFLICT (deployment_id, team_id) DO NOTHING`,
     [deploymentId, teamId, actorUserId]
   );
+  await client.query(
+    'DELETE FROM deployment_join_requests WHERE deployment_id = $1 AND organisation_id = $2 AND user_id IS NULL',
+    [deploymentId, teamId]
+  );
+}
 
 function requireFutureDate(endsAt) {
   if (!rules.isIsoDate(endsAt) || endsAt < today()) {
@@ -332,7 +362,8 @@ async function create(actor, { countryCode, endsAt, description, listed = true, 
         409,
         previous.listed || actor.isGlobalManager
           ? 'There is already a deployment for this country. Ask to join it instead.'
-          : 'There is already a deployment for this country. Ask a Global Manager to add your organisation.'
+          : 'There is already a deployment for this country. Ask a Global Manager to add your organisation.',
+        previous.listed ? { deploymentId: previous.id } : undefined
       );
     }
     if (owner) await requireOrganisation(owner, client);
@@ -416,6 +447,7 @@ async function update(actor, id, { endsAt, description, listed, ownerTeamId }) {
 async function endWithClient(client, id, actorUserId) {
   await client.query('UPDATE deployments SET ended_at = now() WHERE id = $1', [id]);
   await client.query('DELETE FROM deployment_organisations WHERE deployment_id = $1', [id]);
+  await client.query('DELETE FROM deployment_join_requests WHERE deployment_id = $1', [id]);
   await enqueueSync(client, id, actorUserId);
 }
 
@@ -449,6 +481,10 @@ async function removeOrganisation(actor, id, teamId) {
       [id, teamId]
     );
     if (!removed.rows[0]) throw new DeploymentError(404, 'That organisation is not on this deployment');
+    await client.query(
+      'DELETE FROM deployment_join_requests WHERE deployment_id = $1 AND organisation_id = $2',
+      [id, teamId]
+    );
     await enqueueSync(client, id, actor.userId);
   });
 }
@@ -485,6 +521,9 @@ async function addAdditionWithClient(client, actorUserId, id, { organisationId, 
      VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING id`,
     [id, organisationId, teamId || null, userId || null, actorUserId]
   );
+  if (userId) {
+    await client.query('DELETE FROM deployment_join_requests WHERE deployment_id = $1 AND user_id = $2', [id, userId]);
+  }
   await enqueueSync(client, Number(id), actorUserId);
   return { id: saved.rows[0]?.id ?? null };
 }

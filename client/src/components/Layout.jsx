@@ -20,7 +20,7 @@ import {
   UserCircleIcon,
   BellIcon
 } from '@heroicons/react/24/outline'
-import { authAPI, requestsAPI, adminAPI, versionAPI, deviceManagementAPI } from '../services/api'
+import { authAPI, requestsAPI, adminAPI, versionAPI, deviceManagementAPI, deploymentsAPI } from '../services/api'
 import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
 import { useDeviceManagementEnabled } from './UserDevicesModal'
 import { useTheme } from '../contexts/ThemeContext'
@@ -230,6 +230,11 @@ export default function Layout({ children, user }) {
         promises.push(adminAPI.getOrgInterest({ status: 'pending' }))
       }
 
+      // Requests to join a deployment (a 404 while that feature is off reads as zero).
+      const deploymentRequests = isManager ? (async () => deploymentsAPI.requests())() : Promise.resolve(null)
+      const [deploymentResult] = await Promise.allSettled([deploymentRequests])
+      const deploymentRequestCount =
+        deploymentResult.status === 'fulfilled' ? deploymentResult.value?.data?.requests?.length || 0 : 0
       const [myDevicesResult, callsignStatusResult, accessRequestsResult, orgInterestResult] =
         await Promise.allSettled(promises);
 
@@ -251,7 +256,7 @@ export default function Layout({ children, user }) {
           : 0
 
       setOutstandingTaskCount(
-        ownRenewalCount + callsignMismatchCount + accessRequestsCount + orgInterestCount
+        ownRenewalCount + callsignMismatchCount + accessRequestsCount + orgInterestCount + deploymentRequestCount
       )
     }
 

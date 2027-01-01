@@ -8,6 +8,8 @@ export default function DeploymentFormDialog({ isGlobalManager, organisationName
   const [options, setOptions] = useState(null)
   const [form, setForm] = useState({ countryCode: '', endsAt: '', description: '', ownerTeamId: '', invite: [], listed: true })
   const [saving, setSaving] = useState(false)
+  // The active deployment already holding the chosen country, when the server offers asking to join it.
+  const [taken, setTaken] = useState(null)
 
   useEffect(() => {
     deploymentsAPI.options()
@@ -15,7 +17,19 @@ export default function DeploymentFormDialog({ isGlobalManager, organisationName
       .catch((error) => toast.error(errorText(error, 'Could not load the countries')))
   }, [])
 
-  const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
+  const set = (key) => (event) => {
+    if (key === 'countryCode') setTaken(null)
+    setForm((current) => ({ ...current, [key]: event.target.value }))
+  }
+  const askToJoin = async () => {
+    try {
+      await deploymentsAPI.requestToJoin(taken, 'organisation')
+      toast.success('Request sent')
+      onCreated()
+    } catch (error) {
+      toast.error(errorText(error, 'Could not send the request'))
+    }
+  }
   const country = options?.countries.find((c) => c.code === form.countryCode)
   const standing = Boolean(country?.standing)
   const organisations = options?.organisations || []
@@ -37,6 +51,7 @@ export default function DeploymentFormDialog({ isGlobalManager, organisationName
       onCreated()
     } catch (error) {
       toast.error(errorText(error, 'Could not create the deployment'))
+      if (!isGlobalManager && error?.response?.data?.deploymentId) setTaken(error.response.data.deploymentId)
     } finally {
       setSaving(false)
     }
@@ -73,6 +88,13 @@ export default function DeploymentFormDialog({ isGlobalManager, organisationName
           <Field id="deployment-end" label="End date" hint="Everyone is removed after this day. You can extend it.">
             <input id="deployment-end" type="date" className="input" required min={todayIso()} value={form.endsAt} onChange={set('endsAt')} />
           </Field>
+        )}
+
+        {taken && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/40 p-3 text-sm text-amber-900 dark:text-amber-200">
+            <p>There is already a deployment for this country.</p>
+            <button type="button" className="btn-secondary mt-2" onClick={askToJoin}>Ask to join it</button>
+          </div>
         )}
 
         <Field id="deployment-description" label="Description">

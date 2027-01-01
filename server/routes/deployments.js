@@ -11,6 +11,7 @@ const { getLogger } = require('../middleware/requestContext');
 const { writeAuditLog } = require('../utils/auditLog');
 const { isDeploymentChannelsEnabled } = require('../config/deployments');
 const deployments = require('../services/DeploymentService');
+const joinRequests = require('../services/DeploymentRequestService');
 
 const router = express.Router();
 
@@ -58,6 +59,21 @@ router.get('/', authenticateToken, authorize, handle((req, actor) => deployments
 router.get('/nav', authenticateToken, authorize, handle((req, actor) => deployments.navState(actor)));
 
 router.get('/options', authenticateToken, authorize, handle((req, actor) => deployments.options(actor)));
+
+router.get('/requests', authenticateToken, authorize,
+  handle(async (req, actor) => ({ requests: await joinRequests.listDecidable(actor) })));
+
+router.post('/requests/:requestId/approve', authenticateToken, authorize, [id('requestId')],
+  handle((req, actor) => joinRequests.approve(actor, req.params.requestId), { action: 'deployment.request_approve' }));
+
+router.post('/requests/:requestId/decline', authenticateToken, authorize, [id('requestId')],
+  handle((req, actor) => joinRequests.decline(actor, req.params.requestId), { action: 'deployment.request_decline' }));
+
+router.post('/:deploymentId/requests', authenticateToken, authorize, [
+  id('deploymentId'),
+  body('type').isIn(['member', 'organisation']).withMessage('Choose who is asking to join')
+], handle((req, actor) => joinRequests.requestToJoin(actor, req.params.deploymentId, req.body.type),
+  { action: 'deployment.request_join', status: 201 }));
 
 router.post('/', authenticateToken, authorize, [
   body('countryCode').isString().isLength({ min: 3, max: 3 }).withMessage('Choose a country'),

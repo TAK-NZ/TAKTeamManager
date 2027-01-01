@@ -79,7 +79,8 @@ With `DEPLOYMENT_CHANNELS_ENABLED=true`, a channel `Overseas - <Country>` (Authe
 - **Who is covered** is defined once, in `server/services/deploymentCoverage.js`: an active account, whose team chain contains both the adding Organisation and the added team (or who was added by name). Leaving the Organisation or being suspended removes access with no further action.
 - **Groups.** `sync_deployment_group` (`DeploymentGroupSync.js`) creates the group and replaces its members. The Sync_Worker's `DeploymentJob` repeats this every five minutes to catch changes made elsewhere; an unchanged group is not written. The per-user global channel reconcile also adds and removes deployment groups.
 - **Visibility.** Names are shown only for the viewer's own Organisation; others are head counts. New Zealand org admins see other active, listed deployments. Foreign partner Organisations (those with a `country_code`) do not, and cannot create deployments.
-- **Tables.** `deployments`, `deployment_organisations`, `deployment_additions`. An ended temporary deployment keeps its row and empty group, and creating the country again reopens it under the new owner.
+- **Joining.** A member asks to join a deployment their Organisation is on, and their org admin approves. An org admin asks for the Organisation to join a listed deployment, and the owner's admins (Global Managers if there is no owner) approve. Requests are on the Tasks page and the deployment's page (`DeploymentRequestService.js`).
+- **Tables.** `deployment_join_requests`, `deployments`, `deployment_organisations`, `deployment_additions`. An ended temporary deployment keeps its row and empty group, and creating the country again reopens it under the new owner.
 
 ## Authorization Architecture
 

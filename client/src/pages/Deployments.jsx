@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { PlusIcon } from '@heroicons/react/24/outline'
 import { deploymentsAPI } from '../services/api'
 import DeploymentFormDialog from '../components/DeploymentFormDialog'
+import FormattedDate, { DATE_PRECISION, TOOLTIP_SIDES } from '../components/FormattedDate'
 import { Badge, DataList, EndDate, Section, TypeBadge, ownerName, errorText } from '../components/DeploymentParts'
 
 const nameColumn = {
@@ -18,6 +19,18 @@ const nameColumn = {
 const typeColumn = { header: 'Type', cell: (d) => <TypeBadge deployment={d} /> }
 const ownerColumn = { header: 'Owner', cell: ownerName }
 const endsColumn = { header: 'Ends', cell: (d) => <EndDate deployment={d} /> }
+
+const askColumn = (onAsk) => ({
+  right: true,
+  cell: (d) =>
+    d.requestedAt ? (
+      <Badge tone="amber">Requested <FormattedDate value={d.requestedAt} precision={DATE_PRECISION.DATE} side={TOOLTIP_SIDES.LEFT} /></Badge>
+    ) : (
+      <button type="button" className="btn-secondary" onClick={() => onAsk(d)}>
+        Ask to join<span className="sr-only"> {d.name}</span>
+      </button>
+    )
+})
 
 const manageLink = (label) => ({
   right: true,
@@ -53,6 +66,16 @@ export default function Deployments() {
       load()
     } catch (error) {
       toast.error(errorText(error, 'Could not create the standing channels'))
+    }
+  }
+
+  const ask = (type) => async (deployment) => {
+    try {
+      await deploymentsAPI.requestToJoin(deployment.id, type)
+      toast.success('Request sent')
+      load()
+    } catch (error) {
+      toast.error(errorText(error, 'Could not send the request'))
     }
   }
 
@@ -99,8 +122,8 @@ export default function Deployments() {
       </Section>
 
       {!data.isOrgAdmin && data.organisationAlso.length > 0 && (
-        <Section title={`${organisation} is also on`}>
-          <DataList rows={data.organisationAlso} columns={[nameColumn, typeColumn, ownerColumn, endsColumn]} />
+        <Section title={`${organisation} is also on`} note="Your organisation's admin approves requests to join.">
+          <DataList rows={data.organisationAlso} columns={[nameColumn, typeColumn, ownerColumn, endsColumn, askColumn(ask('member'))]} />
         </Section>
       )}
 
@@ -122,8 +145,8 @@ export default function Deployments() {
       )}
 
       {data.isOrgAdmin && data.otherDeployments.length > 0 && (
-        <Section title="Other active deployments" note="Your organisation is not on these.">
-          <DataList rows={data.otherDeployments} columns={[nameColumn, typeColumn, ownerColumn, endsColumn]} />
+        <Section title="Other active deployments" note="Your organisation is not on these. The owner approves requests to join.">
+          <DataList rows={data.otherDeployments} columns={[nameColumn, typeColumn, ownerColumn, endsColumn, askColumn(ask('organisation'))]} />
         </Section>
       )}
 
