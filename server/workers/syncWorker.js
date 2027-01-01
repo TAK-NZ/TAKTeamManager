@@ -3321,7 +3321,7 @@ class SyncWorker {
         requireId(payload.channel_id, 'channel_id', groupKind);
         logContext.channelId = payload.channel_id;
         const row = (await this.pool.query(
-          'SELECT team_id, authentik_group_id FROM channels WHERE id = $1',
+          'SELECT team_id, authentik_group_id, is_primary FROM channels WHERE id = $1',
           [payload.channel_id]
         )).rows[0];
         if (!row) {
@@ -3329,6 +3329,11 @@ class SyncWorker {
           // deleted channel's group is handled by remove_team_channel_group;
           // nothing to reconcile here -> satisfied no-op.
           logger.info(logContext, 'reconcile_owned_group: channel no longer exists; no-op');
+          return;
+        }
+        if (row.is_primary === false) {
+          // A custom channel's members are chosen one by one; the team's members are not its desired set.
+          logger.warn(logContext, 'reconcile_owned_group: not a team channel; no-op');
           return;
         }
         groupUuid = requireGroupId(row.authentik_group_id, groupKind, logContext);

@@ -49,6 +49,8 @@ jest.mock('../models/Channel', () => ({
   getChannelCount: jest.fn(),
   createCustomChannel: jest.fn(),
   findUsersOutsideTeam: jest.fn(async () => []),
+  groupIds: jest.fn(() => []),
+  publishRemovalFromGroups: jest.fn(),
   ChannelLimitError: class ChannelLimitError extends Error {},
   ChannelNameError: class ChannelNameError extends Error {}
 }));

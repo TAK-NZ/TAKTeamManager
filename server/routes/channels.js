@@ -324,6 +324,10 @@ router.post('/:channelId/members', authenticateToken, authorize, [
         target_user_id: userId,
         target_group_id: targetGroupId
       }, req.user.userId);
+      // A change of permission moves the person: take them out of the channel's other groups.
+      await Channel.publishRemovalFromGroups(
+        Channel.groupIds(channel).filter((groupId) => groupId !== targetGroupId), userId, req.user.userId
+      );
     } else {
       getLogger().warn(
         { channelId, userId, permission },
