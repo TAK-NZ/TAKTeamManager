@@ -552,11 +552,11 @@ async function removeAddition(actor, id, additionId) {
 async function candidates(organisationId) {
   const teams = await pool.query(
     `WITH RECURSIVE tree AS (
-       SELECT id, parent_team_id, name, name::text AS path FROM teams WHERE id = $1 AND parent_team_id IS NULL
+       SELECT id, name::text AS name FROM teams WHERE id = $1 AND parent_team_id IS NULL
        UNION ALL
-       SELECT t.id, t.parent_team_id, t.name, tree.path || ' / ' || t.name FROM teams t JOIN tree ON t.parent_team_id = tree.id
+       SELECT t.id, tree.name || ' / ' || t.name FROM teams t JOIN tree ON t.parent_team_id = tree.id
      )
-     SELECT id, path AS name FROM tree ORDER BY path`,
+     SELECT id, name FROM tree ORDER BY name`,
     [organisationId]
   );
   const users = await pool.query(

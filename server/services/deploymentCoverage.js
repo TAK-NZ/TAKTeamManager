@@ -7,12 +7,11 @@
  */
 const pool = require('../config/database');
 
-/** `userFilter` is a fixed SQL fragment chosen by the callers below, never caller input. */
-const coverageCte = (userFilter = '') => `
+const COVERAGE_CTE = `
   WITH RECURSIVE chain AS (
     SELECT tm.user_id, t.id AS team_id, t.parent_team_id
     FROM team_memberships tm JOIN teams t ON t.id = tm.team_id
-    WHERE tm.inherited_from_team_id IS NULL ${userFilter}
+    WHERE tm.inherited_from_team_id IS NULL __USER_FILTER__
     UNION ALL
     SELECT c.user_id, t.id, t.parent_team_id
     FROM chain c JOIN teams t ON t.id = c.parent_team_id
@@ -25,6 +24,9 @@ const coverageCte = (userFilter = '') => `
     JOIN chain org ON org.user_id = c.user_id AND org.team_id = a.organisation_id
     JOIN users u ON u.id = c.user_id AND u.account_status = 'active'
   )`;
+
+/** `userFilter` is a fixed SQL fragment chosen by the callers below, never caller input. */
+const coverageCte = (userFilter = '') => COVERAGE_CTE.replace('__USER_FILTER__', userFilter);
 
 /** Authentik pks of everyone a deployment's group should hold. */
 async function membersOfDeployment(deploymentId, db = pool) {
@@ -64,4 +66,17 @@ async function coverageCounts(db = pool) {
   return result.rows;
 }
 
-module.exports = { coverageCte, membersOfDeployment, coverageOfUser, coverageCounts };
+/** The names of the people one organisation has on a deployment, for the yearly review. */
+async function namesCovered(deploymentId, organisationId, db = pool) {
+  const result = await db.query(
+    `${coverageCte()}
+     SELECT DISTINCT COALESCE(NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.username) AS name
+     FROM covered JOIN users u ON u.id = covered.user_id
+     WHERE covered.deployment_id = $1 AND covered.organisation_id = $2
+     ORDER BY name`,
+    [deploymentId, organisationId]
+  );
+  return result.rows.map((row) => row.name);
+}
+
+module.exports = { membersOfDeployment, coverageOfUser, coverageCounts, namesCovered };

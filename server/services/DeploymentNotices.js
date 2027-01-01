@@ -8,7 +8,7 @@ const EmailService = require('./EmailService');
 const deployments = require('./DeploymentService');
 const { channelName, dueReminder, daysBetween } = require('../utils/deploymentRules');
 const { getReminderDays, getReviewIntervalDays, STANDING_COUNTRY_CODES } = require('../config/deployments');
-const { coverageCte } = require('./deploymentCoverage');
+const { namesCovered } = require('./deploymentCoverage');
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
 const { writeAuditLog } = require('../utils/auditLog');
 
@@ -128,21 +128,14 @@ async function sendYearlyReviews({ db = pool, now = new Date(), mailer, interval
   );
   let reviews = 0;
   for (const row of due.rows) {
-    const people = await db.query(
-      `${coverageCte()}
-       SELECT DISTINCT COALESCE(NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), ''), u.username) AS name
-       FROM covered JOIN users u ON u.id = covered.user_id
-       WHERE covered.deployment_id = $1 AND covered.organisation_id = $2
-       ORDER BY name`,
-      [row.deployment_id, row.team_id]
-    );
-    if (people.rows.length === 0) continue;
+    const people = await namesCovered(row.deployment_id, row.team_id, db);
+    if (people.length === 0) continue;
     let recipients = await organisationAdmins(row.team_id, db);
     if (recipients.length === 0) recipients = await globalManagers(db);
     const sent = await sendToEach(recipients, 'deployment_yearly_review', {
       deployment_name: channelName(row.country_code, resolveChannelFolderSeparator()),
       organisation_name: escapeHtml(row.organisation_name),
-      people_list: people.rows.map((person) => escapeHtml(person.name)).join('\n'),
+      people_list: people.map(escapeHtml).join('\n'),
       deployment_url: deploymentUrl(row.deployment_id)
     }, mailer || new EmailService());
     if (sent > 0) {
