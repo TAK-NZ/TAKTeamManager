@@ -167,13 +167,14 @@ describe('GET /api/statistics', () => {
 
     const [sql] = pool.query.mock.calls[0];
     expect(sql).toContain('device_daily_activity');
-    expect(sql).toContain('JOIN tak_devices');
-    expect(sql).toContain('JOIN users');
-    expect(sql).toContain('is_team_device = false'); // users bucket
-    expect(sql).toContain('is_team_device = true');  // team-devices bucket
+    // Neither the Device nor the user has to exist any more for a past day to count
+    expect(sql).toContain('LEFT JOIN tak_devices');
+    expect(sql).toContain('LEFT JOIN users');
+    expect(sql).toContain('COALESCE(a.is_team_device, u.is_team_device) = false'); // users bucket
+    expect(sql).toContain('COALESCE(a.is_team_device, u.is_team_device) = true');  // team-devices bucket
     expect(sql).toContain('LEFT JOIN daily_stats');
     // Distinct users so a user with several devices active the same day counts once.
-    expect(sql).toContain('COUNT(DISTINCT u.id)');
+    expect(sql).toContain('COUNT(DISTINCT COALESCE(a.user_id, u.id))');
   });
 });
 

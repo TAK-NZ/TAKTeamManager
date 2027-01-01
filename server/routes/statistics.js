@@ -181,16 +181,18 @@ router.get('/', authenticateToken, authorize, [
       dau AS (
         SELECT
           a.day,
-          COUNT(DISTINCT u.id) FILTER (
-            WHERE u.is_team_device = false
-              AND NOT (u.username LIKE ANY($3::text[]))
+          COUNT(DISTINCT COALESCE(a.user_id, u.id)) FILTER (
+            WHERE COALESCE(a.is_team_device, u.is_team_device) = false
+              AND NOT COALESCE(u.username LIKE ANY($3::text[]), false)
           ) AS dau_users,
-          COUNT(DISTINCT u.id) FILTER (
-            WHERE u.is_team_device = true
+          COUNT(DISTINCT COALESCE(a.user_id, u.id)) FILTER (
+            WHERE COALESCE(a.is_team_device, u.is_team_device) = true
           ) AS dau_team_devices
         FROM device_daily_activity a
-        JOIN tak_devices d ON d.client_uid = a.client_uid
-        JOIN users u ON u.id = d.user_id
+        -- The owner is on the activity row. The Device's row is read only for an activity row that has none, and
+        -- neither it nor the user has to exist any more.
+        LEFT JOIN tak_devices d ON d.client_uid = a.client_uid AND a.user_id IS NULL
+        LEFT JOIN users u ON u.id = COALESCE(a.user_id, d.user_id)
         GROUP BY a.day
       )
       SELECT

@@ -13,6 +13,11 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.27
+
+- :bug: "Daily active (TAK Server connections)" no longer loses past days when a device is removed after its certificates are revoked or expire. Each day now keeps who was active, and the days already missing are restored where the owner can still be worked out
+- :white_check_mark: Real-Postgres tests: a removed device and team device, and the restore of rows already lost
+
 ### v2026.12.26
 - :tada: Joint channels: a Joint Channels page where organisations share a private, time-limited `Joint - <name>` channel that other organisations cannot see. Each organisation adds its own teams and people. On in both cdk.json profiles (`app.jointChannels.enabled`, or `--context jointChannelsEnabled=false` to switch it off).
 - :tada: A new organisation joins a channel that has people on it only once each of those organisations approves, on the Tasks page.

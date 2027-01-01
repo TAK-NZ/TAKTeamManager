@@ -2009,7 +2009,11 @@ describe('SubscriptionPoller.recordDailyActivity (Statistics/DAU capture)', () =
     expect(sql).toContain('(now() AT TIME ZONE $2)::date');
     expect(sql).toContain('FROM tak_devices d');
     expect(sql).toContain('d.revoked = false'); // a revoked device is never "active"
-    expect(sql).toContain('ON CONFLICT (day, client_uid) DO NOTHING'); // idempotent per poll/day
+    // One row per device and day; a later poll only fills in an owner that was not known yet
+    expect(sql).toContain('ON CONFLICT (day, client_uid) DO UPDATE');
+    expect(sql).toContain('WHERE device_daily_activity.user_id IS NULL');
+    // The owner is stored with the row, so history survives the Device's row being deleted
+    expect(sql).toContain('(day, client_uid, user_id, is_team_device)');
     expect(params[0]).toEqual(['uid-1', 'uid-1 (Web)']); // the candidate uids
     expect(params[1]).toBe('Pacific/Auckland');
   });
