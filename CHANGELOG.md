@@ -18,6 +18,7 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 - :rocket: Custom channel members are checked to belong to the channel's team.
 - :rocket: Changing a custom channel member's permission or removing them, moving them to another team, and moving their team all take them out of every group of the channel they should no longer be in.
 - :rocket: A custom channel's member list is for the admins of its team and Global Managers.
+- :rocket: A team's channel list is for the people who can see the team.
 
 ### v2026.12.21
 

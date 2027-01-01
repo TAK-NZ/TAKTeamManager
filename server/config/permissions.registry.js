@@ -211,7 +211,8 @@ const routes = {
   // --- /api/channels (server/routes/channels.js) ---
   'GET /api/channels/descriptions': ['channel:read'],
   'POST /api/channels/custom': ['channel:create:custom'],
-  'GET /api/channels/team/:teamId': ['channel:read'],
+  // Seeing a team's channels follows seeing the team: 'team:read', which answers 404 for a team hidden from the caller.
+  'GET /api/channels/team/:teamId': ['team:read'],
 
   // Bugfix (Channels tab had no delete-channel or manage-members
   // action): 'channel:manage' is a row-scoped identifier -- Global_Manager,

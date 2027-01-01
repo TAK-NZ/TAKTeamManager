@@ -187,3 +187,29 @@ describe('GET /api/channels/:channelId/members', () => {
     }
   });
 });
+
+describe('GET /api/channels/team/:teamId', () => {
+  it('answers those who can see the team, and 404 to everyone else', async () => {
+    const organisation = await team();
+    const hidden = await team(organisation);
+    await pool.query("UPDATE teams SET visibility = 'private' WHERE id = $1", [hidden]);
+    const member = await person(hidden, { ancestors: [organisation] });
+    const orgAdmin = await person(organisation, { role: 'admin' });
+    const colleague = await person(organisation);
+    const outsider = await person(await team());
+    await customChannel(hidden);
+    const list = () => request(app).get(`/api/channels/team/${hidden}`);
+
+    // The visibility rule: a member of a team above a private team sees it; another Organisation never does.
+    for (const viewer of [member, orgAdmin, colleague]) {
+      signIn(viewer);
+      const res = await list();
+      expect(res.status).toBe(200);
+      expect(res.body.channels).toHaveLength(1);
+    }
+    mockUser = { id: outsider, userId: outsider, is_global_manager: true };
+    expect((await list()).status).toBe(200);
+    signIn(outsider);
+    expect((await list()).status).toBe(404);
+  });
+});
