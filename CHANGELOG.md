@@ -14,6 +14,7 @@
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
 ### Unreleased
+- :rocket: The Users page shows each person's unit under their name instead of in its own column, so a long unit name no longer pushes the table off the side of the page
 - :rocket: **Demo reads the TAK Server admin certificate with the per-stack keystore passphrase.** The Demo deployment no longer sets `takLegacyKeystorePass=true`. Deploy it only after the Demo TAK Server has its new PKI (TAK-NZ/tak-infra#224).
 - :rocket: The inactive-account reminders and suspension are on in the `prod` profile, and Demo Deployment switches them on too (`--context inactivitySuspensionEnabled=true`). The `dev-test` profile stays off
 
