@@ -60,7 +60,7 @@ export function Section({ title, note, action, children }) {
  * A table from `sm:` up and a card per row below it. `columns` is `[{ header, cell, right }]`; the first column is the
  * card's title, and a column with no header is the row's actions.
  */
-export function DataList({ columns, rows, empty }) {
+export function DataList({ columns, rows, empty, roomForTooltips = false }) {
   if (rows.length === 0) {
     return <p className="text-sm text-gray-500 dark:text-gray-400">{empty}</p>
   }
@@ -84,7 +84,9 @@ export function DataList({ columns, rows, empty }) {
           </li>
         ))}
       </ul>
-      <div className="hidden sm:block overflow-x-auto">
+      {/* A scrolling box clips on both axes, so a tooltip in the last row needs room inside it; the margin gives the
+          space back to the layout. */}
+      <div className={`hidden sm:block overflow-x-auto ${roomForTooltips ? 'pb-10 -mb-10' : ''}`}>
         <table className="w-full">
           <thead className="border-b border-gray-200 dark:border-gray-700">
             <tr>

@@ -169,10 +169,9 @@ async function overview(actor) {
     .filter((d) => mineIds.has(d.row.id))
     .map((d) => {
       const through = coverage.filter((c) => c.deployment_id === d.row.id);
-      const team = through.find((c) => c.via_team_id !== null && c.via_team_id !== c.organisation_id);
       // Covered through more than one organisation, the latest date is the one that counts.
       const dates = through.map((c) => d.endDates.get(c.organisation_id)).filter(Boolean).sort();
-      return { ...present(d.row), endsAt: dates.at(-1) ?? null, addedThrough: team ? team.via_team_name : null };
+      return { ...present(d.row), endsAt: dates.at(-1) ?? null, ...rules.leaveState(through) };
     })
     .sort(byName);
 
@@ -248,7 +247,7 @@ async function detail(actor, id) {
 
   // Names only for the organisations whose people this viewer manages; everyone else is a head count.
   const additions = await pool.query(
-    `SELECT a.id, a.organisation_id, a.team_id, a.user_id, a.added_at,
+    `SELECT a.id, a.organisation_id, a.team_id, a.user_id, a.added_at, a.requested,
             t.name AS team_name,
             NULLIF(trim(concat_ws(' ', u.first_name, u.last_name)), '') AS user_name, u.username,
             NULLIF(trim(concat_ws(' ', b.first_name, b.last_name)), '') AS added_by_name
@@ -288,7 +287,8 @@ async function detail(actor, id) {
       name: a.user_id ? a.user_name || a.username : a.team_name,
       people: peopleOf((c) => c.addition_id === a.id),
       addedBy: a.added_by_name,
-      addedAt: a.added_at
+      addedAt: a.added_at,
+      requested: a.requested
     }))
   };
 }
@@ -568,7 +568,7 @@ async function expire(id, today) {
 }
 
 /** Add one of an organisation's people, or one of its teams (the organisation itself means everyone). */
-async function addAdditionWithClient(client, actorUserId, id, { organisationId, userId, teamId }) {
+async function addAdditionWithClient(client, actorUserId, id, { organisationId, userId, teamId, requested = false }) {
   if (Boolean(userId) === Boolean(teamId)) {
     throw new DeploymentError(400, 'Choose either a person or a team');
   }
@@ -595,10 +595,17 @@ async function addAdditionWithClient(client, actorUserId, id, { organisationId, 
     throw new DeploymentError(400, `That ${userId ? 'person' : 'team'} does not belong to this organisation`);
   }
   const saved = await client.query(
-    `INSERT INTO deployment_additions (deployment_id, organisation_id, team_id, user_id, added_by)
-     VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING id`,
-    [id, organisationId, teamId || null, userId || null, actorUserId]
+    `INSERT INTO deployment_additions (deployment_id, organisation_id, team_id, user_id, added_by, requested)
+     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
+    [id, organisationId, teamId || null, userId || null, actorUserId, requested]
   );
+  // An admin adding someone who had joined by request makes it the organisation's decision.
+  if (!saved.rows[0] && userId && !requested) {
+    await client.query(
+      'UPDATE deployment_additions SET requested = false, added_by = $3 WHERE deployment_id = $1 AND user_id = $2',
+      [id, userId, actorUserId]
+    );
+  }
   if (userId) {
     await client.query('DELETE FROM deployment_join_requests WHERE deployment_id = $1 AND user_id = $2', [id, userId]);
   }
@@ -609,7 +616,9 @@ async function addAdditionWithClient(client, actorUserId, id, { organisationId, 
 async function addAddition(actor, id, target) {
   return transaction(async (client) => {
     requireActive(await requireDeployment(id, client));
-    return addAdditionWithClient(client, actor.userId, id, target);
+    // Named field by field: only approving a request may mark an addition as the person's own.
+    const { organisationId, userId, teamId } = target;
+    return addAdditionWithClient(client, actor.userId, id, { organisationId, userId, teamId });
   });
 }
 
@@ -621,6 +630,22 @@ async function removeAddition(actor, id, additionId) {
     );
     if (!removed.rows[0]) throw new DeploymentError(404, 'That entry is not on this deployment');
     await enqueueSync(client, id, actor.userId);
+  });
+}
+
+/** A person takes themselves off a deployment they asked to join. */
+async function leave(actor, id) {
+  return transaction(async (client) => {
+    const deployment = await lockDeployment(id, client);
+    requireActive(deployment);
+    const covering = (await coverageOfUser(actor.userId, client)).filter((c) => c.deployment_id === deployment.id);
+    if (covering.length === 0) throw new DeploymentError(404, 'You are not on this deployment');
+    if (!rules.leaveState(covering).canLeave) {
+      throw new DeploymentError(403, 'Your organisation put you on this deployment, so only its admins can take you off');
+    }
+    await client.query('DELETE FROM deployment_additions WHERE deployment_id = $1 AND user_id = $2', [id, actor.userId]);
+    await enqueueSync(client, deployment.id, actor.userId);
+    return { id: deployment.id };
   });
 }
 
@@ -668,6 +693,7 @@ module.exports = {
   removeOrganisation,
   setEndDate,
   expire,
+  leave,
   addAddition,
   addAdditionWithClient,
   removeAddition,

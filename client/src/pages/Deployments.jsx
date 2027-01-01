@@ -5,7 +5,8 @@ import { PlusIcon } from '@heroicons/react/24/outline'
 import { deploymentsAPI } from '../services/api'
 import DeploymentFormDialog from '../components/DeploymentFormDialog'
 import FormattedDate, { DATE_PRECISION, TOOLTIP_SIDES } from '../components/FormattedDate'
-import { Badge, DataList, EndDate, Section, TypeBadge, ownerName, errorText } from '../components/DeploymentParts'
+import InfoTooltip from '../components/InfoTooltip'
+import { Badge, Confirm, DataList, EndDate, LinkButton, Section, TypeBadge, ownerName, errorText } from '../components/DeploymentParts'
 
 const nameColumn = {
   header: 'Channel',
@@ -20,11 +21,27 @@ const typeColumn = { header: 'Type', cell: (d) => <TypeBadge deployment={d} /> }
 const ownerColumn = { header: 'Owner', cell: ownerName }
 const endsColumn = { header: 'Ends', cell: (d) => <EndDate deployment={d} /> }
 
-const askColumn = (onAsk) => ({
+/** Why there is no Leave button. Only someone who asked to join may leave. */
+function stayReason(deployment, isOrgAdmin) {
+  if (isOrgAdmin) return "You manage your organisation's people. Open the deployment to change who is on it."
+  const reason = {
+    team: `Your team ${deployment.stayTeam} was added, so your organisation's admin decides who is on this channel.`,
+    organisation: "Your whole organisation was added, so its admin decides who is on this channel.",
+    added: "Your organisation's admin added you, so only they can take you off."
+  }[deployment.stayReason]
+  return `${reason} You can switch the channel off in your TAK app.`
+}
+
+const askColumn = (onAsk, onWithdraw) => ({
   right: true,
   cell: (d) =>
     d.requestedAt ? (
-      <Badge tone="amber">Requested <FormattedDate value={d.requestedAt} precision={DATE_PRECISION.DATE} side={TOOLTIP_SIDES.LEFT} /></Badge>
+      <span className="inline-flex flex-wrap items-center justify-end gap-3">
+        <Badge tone="amber">Requested <FormattedDate value={d.requestedAt} precision={DATE_PRECISION.DATE} side={TOOLTIP_SIDES.LEFT} /></Badge>
+        <LinkButton danger onClick={() => onWithdraw(d)}>
+          Withdraw<span className="sr-only"> request for {d.name}</span>
+        </LinkButton>
+      </span>
     ) : (
       <button type="button" className="btn-secondary" onClick={() => onAsk(d)}>
         Ask to join<span className="sr-only"> {d.name}</span>
@@ -46,6 +63,7 @@ export default function Deployments() {
   const [data, setData] = useState(null)
   const [unavailable, setUnavailable] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [leaving, setLeaving] = useState(null)
 
   const load = useCallback(async () => {
     try {
@@ -79,6 +97,25 @@ export default function Deployments() {
     }
   }
 
+  const change = async (action, success, failure) => {
+    try {
+      await action()
+      toast.success(success)
+    } catch (error) {
+      toast.error(errorText(error, failure))
+    }
+    load()
+  }
+
+  const withdraw = (type) => (deployment) =>
+    change(() => deploymentsAPI.withdrawRequest(deployment.id, type), 'Request withdrawn', 'Could not withdraw the request')
+
+  const leave = () => {
+    const deployment = leaving
+    setLeaving(null)
+    change(() => deploymentsAPI.leave(deployment.id), `You have left ${deployment.name}`, 'Could not leave the deployment')
+  }
+
   if (unavailable) return <p className="text-gray-600 dark:text-gray-400">Deployments are not available.</p>
   if (!data) return <p className="text-gray-600 dark:text-gray-400">Loading…</p>
 
@@ -101,6 +138,7 @@ export default function Deployments() {
       <Section title="Your deployments">
         <DataList
           empty="You are not on any deployment."
+          roomForTooltips
           rows={data.mine}
           columns={[
             {
@@ -109,21 +147,38 @@ export default function Deployments() {
                 <>
                   <span className="font-medium">{d.name}</span>
                   <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
-                    {d.addedThrough ? `Added as part of ${d.addedThrough}` : d.description}
+                    {d.stayTeam ? `Added as part of ${d.stayTeam}` : d.description}
                   </span>
                 </>
               )
             },
             typeColumn,
             ownerColumn,
-            { header: 'You have it until', cell: (d) => <EndDate deployment={d} /> }
+            { header: 'You have it until', cell: (d) => <EndDate deployment={d} /> },
+            {
+              right: true,
+              cell: (d) =>
+                d.canLeave ? (
+                  <LinkButton danger onClick={() => setLeaving(d)}>
+                    Leave<span className="sr-only"> {d.name}</span>
+                  </LinkButton>
+                ) : (
+                  <>
+                    {/* A phone has no room beside an icon, and nothing to hover with: say it there. */}
+                    <p className="sm:hidden text-xs text-gray-500 dark:text-gray-400">{stayReason(d, data.isOrgAdmin)}</p>
+                    <span className="hidden sm:inline-block text-left">
+                      <InfoTooltip side="left" label={`Why you cannot leave ${d.name}`} text={stayReason(d, data.isOrgAdmin)} />
+                    </span>
+                  </>
+                )
+            }
           ]}
         />
       </Section>
 
       {!data.isOrgAdmin && data.organisationAlso.length > 0 && (
         <Section title={`${organisation} is also on`} note="Your organisation's admin approves requests to join.">
-          <DataList rows={data.organisationAlso} columns={[nameColumn, typeColumn, ownerColumn, endsColumn, askColumn(ask('member'))]} />
+          <DataList rows={data.organisationAlso} columns={[nameColumn, typeColumn, ownerColumn, endsColumn, askColumn(ask('member'), withdraw('member'))]} />
         </Section>
       )}
 
@@ -146,7 +201,7 @@ export default function Deployments() {
 
       {data.isOrgAdmin && data.otherDeployments.length > 0 && (
         <Section title="Other active deployments" note="Your organisation is not on these. The owner approves requests to join.">
-          <DataList rows={data.otherDeployments} columns={[nameColumn, typeColumn, ownerColumn, endsColumn, askColumn(ask('organisation'))]} />
+          <DataList rows={data.otherDeployments} columns={[nameColumn, typeColumn, ownerColumn, endsColumn, askColumn(ask('organisation'), withdraw('organisation'))]} />
         </Section>
       )}
 
@@ -174,6 +229,12 @@ export default function Deployments() {
             ]}
           />
         </Section>
+      )}
+
+      {leaving && (
+        <Confirm title="Leave deployment" confirmLabel="Leave" onClose={() => setLeaving(null)} onConfirm={leave}>
+          You come off {leaving.name}. To return, ask to join again.
+        </Confirm>
       )}
 
       {creating && (

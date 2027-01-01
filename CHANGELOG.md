@@ -13,6 +13,11 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.28
+
+- :rocket: People who asked to join a deployment can leave it. Those their organisation added see why they cannot
+- :rocket: A request to join a deployment can be withdrawn while it is waiting
+
 ### v2026.12.27
 
 - :bug: "Daily active (TAK Server connections)" no longer loses past days when a device is removed after its certificates are revoked or expire. Each day now keeps who was active, and the days already missing are restored where the owner can still be worked out

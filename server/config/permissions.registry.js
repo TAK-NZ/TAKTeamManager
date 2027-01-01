@@ -653,6 +653,9 @@ Object.assign(routes, {
   // Anyone may ask to join (the service decides what they may ask for); deciding is resolver-gated.
   'GET /api/deployments/requests': ['deployment:read'],
   'POST /api/deployments/:deploymentId/requests': ['deployment:read'],
+  // Only ever the caller's own addition or request (the service enforces which).
+  'DELETE /api/deployments/:deploymentId/me': ['deployment:read'],
+  'DELETE /api/deployments/:deploymentId/requests/:type': ['deployment:read'],
   'POST /api/deployments/requests/:requestId/approve': ['deployment:request:decide'],
   'POST /api/deployments/requests/:requestId/decline': ['deployment:request:decide'],
 

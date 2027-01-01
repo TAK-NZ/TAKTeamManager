@@ -247,7 +247,7 @@ export default function DeploymentDetail() {
             rows={deployment.additions.filter((a) => a.organisationId === organisation.id)}
             columns={[
               { header: 'Added', cell: (a) => <span className="font-medium">{a.name}</span> },
-              { header: 'Type', cell: (a) => ADDITION_TYPES[a.type] },
+              { header: 'Type', cell: (a) => (a.requested ? 'Person (asked to join)' : ADDITION_TYPES[a.type]) },
               { header: 'People', right: true, cell: (a) => a.people },
               { header: 'Added by', cell: (a) => (<>{a.addedBy || 'Unknown'}, <FormattedDate value={a.addedAt} precision={DATE_PRECISION.DATE} /></>) },
               {

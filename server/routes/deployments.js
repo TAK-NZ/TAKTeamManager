@@ -75,6 +75,15 @@ router.post('/:deploymentId/requests', authenticateToken, authorize, [
 ], handle((req, actor) => joinRequests.requestToJoin(actor, req.params.deploymentId, req.body.type),
   { action: 'deployment.request_join', status: 201 }));
 
+router.delete('/:deploymentId/me', authenticateToken, authorize, [id('deploymentId')],
+  handle((req, actor) => deployments.leave(actor, req.params.deploymentId), { action: 'deployment.leave' }));
+
+router.delete('/:deploymentId/requests/:type', authenticateToken, authorize, [
+  id('deploymentId'),
+  param('type').isIn(['member', 'organisation']).withMessage('Choose which request to withdraw')
+], handle((req, actor) => joinRequests.withdraw(actor, req.params.deploymentId, req.params.type),
+  { action: 'deployment.request_withdraw' }));
+
 router.post('/', authenticateToken, authorize, [
   body('countryCode').isString().isLength({ min: 3, max: 3 }).withMessage('Choose a country'),
   body('endsAt').optional({ nullable: true }).isString(),

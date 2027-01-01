@@ -22,6 +22,8 @@ vi.mock('../services/api', () => ({
     removeOrganisation: vi.fn(),
     setEndDate: vi.fn(),
     seedStanding: vi.fn(),
+    leave: vi.fn(),
+    withdrawRequest: vi.fn(),
     requests: vi.fn().mockResolvedValue({ data: { requests: [] } }),
     requestToJoin: vi.fn(),
     approveRequest: vi.fn(),
@@ -36,7 +38,7 @@ const canada = {
 }
 const member = {
   isGlobalManager: false, isOrgAdmin: false, canCreate: false, organisation: { id: 2, name: 'Police' },
-  mine: [{ ...canada, addedThrough: 'Liaison' }], organisationAlso: []
+  mine: [{ ...canada, canLeave: false, stayReason: 'team', stayTeam: 'Liaison' }], organisationAlso: []
 }
 
 let container
@@ -137,6 +139,41 @@ describe('Deployments', () => {
     await click(all('button').find((b) => b.textContent.startsWith('Ask to join')))
 
     expect(deploymentsAPI.requestToJoin).toHaveBeenCalledWith(3, 'member')
+  })
+
+  it('explains why someone their organisation added cannot leave', async () => {
+    deploymentsAPI.overview.mockResolvedValue({ data: member })
+    await renderAt('/deployments')
+
+    expect(all('button').filter((b) => b.textContent.startsWith('Leave'))).toEqual([])
+    const info = container.querySelector('[aria-label="Why you cannot leave Overseas - Canada"]')
+    expect(info.getAttribute('tabindex')).toBe('0')
+    expect(info.textContent).toContain('Your team Liaison was added')
+    expect(info.textContent).toContain('switch the channel off in your TAK app')
+  })
+
+  it('lets someone who asked to join leave, after confirming', async () => {
+    deploymentsAPI.overview.mockResolvedValue({ data: { ...member, mine: [{ ...canada, canLeave: true }] } })
+    deploymentsAPI.leave.mockResolvedValue({ data: {} })
+    await renderAt('/deployments')
+
+    await click(all('button').find((b) => b.textContent.startsWith('Leave')))
+    expect(deploymentsAPI.leave).not.toHaveBeenCalled()
+    await click(button('Leave'))
+
+    expect(deploymentsAPI.leave).toHaveBeenCalledWith(3)
+  })
+
+  it('withdraws a waiting request', async () => {
+    deploymentsAPI.overview.mockResolvedValue({
+      data: { ...member, mine: [], organisationAlso: [{ ...canada, requestedAt: '2027-08-14T00:00:00Z' }] }
+    })
+    deploymentsAPI.withdrawRequest.mockResolvedValue({ data: {} })
+    await renderAt('/deployments')
+
+    await click(all('button').find((b) => b.textContent.startsWith('Withdraw')))
+
+    expect(deploymentsAPI.withdrawRequest).toHaveBeenCalledWith(3, 'member')
   })
 
   it('says so when the feature is off', async () => {
