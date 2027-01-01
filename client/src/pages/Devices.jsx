@@ -1,3 +1,4 @@
+import { SHOW_TAK_ROLE } from '../utils/takRoleVisibility'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { MagnifyingGlassIcon, XMarkIcon, ChevronUpIcon, ChevronDownIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
@@ -397,7 +398,7 @@ export default function Devices({ user }) {
                   </div>
                   <div>
                     <p className="text-gray-900 dark:text-gray-100">{device.callsign || '-'}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{device.takRole || 'Team Member'}</p>
+                    {SHOW_TAK_ROLE && <p className="text-xs text-gray-500 dark:text-gray-400">{device.takRole || 'Team Member'}</p>}
                   </div>
                   <MultipleCertificateWarning count={device.liveCertificateCount} />
                   <DeviceExpiryLine expiresAt={device.expiresAt} />
@@ -483,7 +484,7 @@ export default function Devices({ user }) {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm">
                       <p className="text-gray-900 dark:text-gray-100">{device.callsign || '-'}</p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">{device.takRole || 'Team Member'}</p>
+                      {SHOW_TAK_ROLE && <p className="text-xs text-gray-500 dark:text-gray-400">{device.takRole || 'Team Member'}</p>}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
                       <FormattedDate value={device.createdAt} fallback="Unknown" precision={DATE_PRECISION.DATE} />

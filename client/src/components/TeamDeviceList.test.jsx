@@ -15,6 +15,14 @@ import { devicesAPI, usersAPI, teamsAPI } from '../services/api'
 // `react-dom/client`'s `createRoot` plus React 18's own `act`.
 globalThis.React = React
 
+// The TAK role is hidden for now. The mock lets a test cover the shown state too.
+const roleSwitch = vi.hoisted(() => ({ show: false }))
+vi.mock('../utils/takRoleVisibility', () => ({
+  get SHOW_TAK_ROLE() {
+    return roleSwitch.show
+  },
+}))
+
 vi.mock('../services/api', () => ({
   devicesAPI: {
     getTeamDevices: vi.fn(),
@@ -97,6 +105,7 @@ describe('TeamDeviceList (mounted)', () => {
   let root
 
   beforeEach(() => {
+    roleSwitch.show = false
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -258,7 +267,31 @@ describe('TeamDeviceList (mounted)', () => {
   // device's `callsign`/`takRole` fields (from
   // `DeviceEnrollmentService.listTeamDevices`) render in both the
   // desktop table and the mobile card.
+  it('leaves the TAK role out of the header and rows while it is hidden', async () => {
+    devicesAPI.getTeamDevices.mockResolvedValue({
+      data: {
+        devices: [
+          { deviceUserId: 1, username: 'AUK-D7K3QMX', takRole: 'Team Lead', callsign: 'AUK-Tanker1', teamId: 5, liveCertificateCount: 0 },
+        ],
+      },
+    })
+
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<TeamDeviceList teamId={5} onEnroll={() => {}} />)
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(container.textContent).toContain('TAK Callsign')
+    expect(container.textContent).toContain('AUK-Tanker1')
+    expect(container.textContent).not.toContain('TAK Callsign & Role')
+    expect(container.textContent).not.toContain('Team Lead')
+  })
+
   it('renders "TAK Callsign & Role" as a column header, and each device\'s callsign/takRole beneath it', async () => {
+    roleSwitch.show = true
     devicesAPI.getTeamDevices.mockResolvedValue({
       data: {
         devices: [
@@ -300,6 +333,7 @@ describe('TeamDeviceList (mounted)', () => {
   })
 
   it('falls back to "-" for the callsign and "Team Member" for the role when a device carries neither', async () => {
+    roleSwitch.show = true
     devicesAPI.getTeamDevices.mockResolvedValue({
       data: {
         devices: [

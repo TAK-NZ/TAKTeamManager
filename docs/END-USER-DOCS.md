@@ -39,7 +39,7 @@ To log out, use the menu in the top navigation bar. This also ends your identity
 
 After logging in, your Dashboard is home base. It shows:
 
-- **TAK Profile** — your callsign, your TAK role, your team's colour/function, your organisation, and your team (with a lock icon if your team is private). If you don't currently belong to a team, this reads literally "None" rather than being blank.
+- **TAK Profile** — your callsign, your team's colour/function, your organisation, and your team (with a lock icon if your team is private). If you don't currently belong to a team, this reads literally "None" rather than being blank.
 - **Pending Tasks** — a banner appears when you have something to act on and links you to the Tasks page. For admins that includes team access requests waiting for review; for everyone it includes your own device certificates due for renewal and any device connected under a callsign that needs correcting.
 - **Get connected** — shown while you have no enrolled devices: buttons for the TAK.NZ app and CloudTAK, which sign in with your TAK.NZ account and need no enrollment, and a link to the advanced clients.
 - **My Devices** *(if device management is enabled for your deployment)* — every TAK client you've connected with, with its name, type, when it was last seen, and its status. That includes the advanced clients you've enrolled (ATAK, TAK Aware, TAKX) and any CloudTAK connection. You can: Devices that are connected now come first, then the most recently seen; revoked devices are listed last.
@@ -116,7 +116,7 @@ From your team's page, click **Add Member**. You have two options:
 
 Your team's **Members** tab lists everyone on the team. Each row has a set of actions:
 
-- **Edit** — correct their name, TAK role, or callsign suffix.
+- **Edit** — correct their name or callsign suffix.
 - **Resend welcome email** — if someone missed or lost their original welcome email, this sends it again. You'll be asked to confirm before it sends.
 - **Reset MFA** (key icon) — for someone who has lost every way of signing in (their passkeys, authenticator app and recovery codes). It removes their password and all of their sign-in methods, signs them out everywhere (including their CloudTAK login sessions), and emails them a new link, valid for 24 hours, to set up their sign-in again. Before you confirm, check that the person asking really is who they say they are, for example by speaking to them on a number you already had; the email address on file is not enough, because they may have lost access to it as well. You can't reset your own MFA (ask another administrator), and only a Global Manager can reset the MFA of an administrator of the sign-in system.
 - **Invited / Not activated** — a person who has not signed in yet is marked *Invited* while the link in their welcome email is still valid. If they have not signed in within 7 days, they are marked *Not activated* and the account is suspended automatically. To give them another chance, unsuspend the account and resend the welcome email.
