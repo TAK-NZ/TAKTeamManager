@@ -13,6 +13,10 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.22
+- :rocket: A channel change now reaches a connected TAK client about 6 minutes after it is made: Team Manager asks TAK Server to re-read the person's groups once Authentik's LDAP has them. Needs device management; `app.takGroupRefreshDelaySeconds` in cdk.json, `0` switches it off.
+- :rocket: Custom channel members are checked to belong to the channel's team.
+
 ### v2026.12.21
 
 - :bug: The Dashboard's Overseas channel folder has the Deployments globe instead of the plain folder icon
