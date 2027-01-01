@@ -34,6 +34,8 @@ const { fetchWithTimeout } = require('../utils/fetchWithTimeout');
 // destructure.
 const AccountLifecycleService = require('../services/AccountLifecycleService');
 const MfaResetService = require('../services/MfaResetService');
+const authentikService = require('../services/authentik');
+const { toSignInMethods } = require('../utils/authenticators');
 const InactivityService = require('../services/InactivityService');
 const { isInactivitySuspensionEnabled } = require('../config/inactivity');
 const { deriveActivationStatus } = require('../utils/activationStatus');
@@ -582,6 +584,19 @@ router.get('/me', authenticateToken, authorize, async (req, res) => {
 });
 
 // Search users
+// The caller's own sign-in methods, read live from Authentik. `req.user.id` is the caller's Authentik id, and nothing
+// the client sends can name anybody else. Adding and removing stay in Authentik, which re-checks the person first.
+router.get('/me/authenticators', authenticateToken, authorize, async (req, res) => {
+  try {
+    const { devices, isSuperuser } = await authentikService.getUserAuthenticators(req.user.id);
+    res.set('Cache-Control', 'no-store');
+    return res.json({ methods: toSignInMethods(devices), isAuthentikAdministrator: isSuperuser });
+  } catch (error) {
+    getLogger().error({ err: error }, 'Failed to read the sign-in methods from Authentik');
+    return res.status(502).json({ error: 'Could not read your sign-in methods' });
+  }
+});
+
 router.get('/search', authenticateToken, authorize, async (req, res) => {
   try {
     const { q } = req.query;

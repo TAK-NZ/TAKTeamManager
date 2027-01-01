@@ -20,6 +20,7 @@ import { getTakColorHex } from '../utils/takColors'
 import { getCountry } from '../utils/isoCountry'
 import { AndroidPlatformLogo, ApplePlatformLogo, CloudTakPlatformLogo } from '../components/PlatformLogos'
 import RevokeDeviceDialog from '../components/RevokeDeviceDialog'
+import SignInMethods from '../components/SignInMethods'
 import LostMyPhoneDialog from '../components/LostMyPhoneDialog'
 import PhoneQuestionIcon from '../components/PhoneQuestionIcon'
 import DeviceListRow, { DeviceListHeader, DeviceListCard } from '../components/DeviceListRow'
@@ -132,6 +133,7 @@ export default function Dashboard({ user }) {
   // card. Both start null, so a failed config fetch shows no card.
   const [takAppUrl, setTakAppUrl] = useState(null)
   const [cloudTakUrl, setCloudTakUrl] = useState(null)
+  const [authentikOrigin, setAuthentikOrigin] = useState(null)
 
   // --- My Devices (device-management spec, Requirement 5) ---
   //
@@ -250,6 +252,7 @@ export default function Dashboard({ user }) {
         setFolderSeparator(publicResponse.data.channel_folder_separator || ' - ')
         setTakAppUrl(publicResponse.data.tak_app_url ?? null)
         setCloudTakUrl(publicResponse.data.cloudtak_url ?? null)
+        setAuthentikOrigin(publicResponse.data.authentik_origin ?? null)
         // NOTE: the Expiry_Warning_Days threshold (Requirement 21.7) is NOT
         // installed here. It is installed once in `App.jsx`, beside the
         // sibling `display_timezone`, so that it is in force before the
@@ -1097,6 +1100,8 @@ export default function Dashboard({ user }) {
           onFinished={fetchDevices}
         />
       )}
+      <SignInMethods authentikOrigin={authentikOrigin} />
+
       {/* My Channels */}
       <div className="card">
         <div className="flex items-center justify-between mb-4">

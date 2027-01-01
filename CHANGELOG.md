@@ -13,6 +13,9 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.30
+- :tada: Dashboard: a Sign-in methods card lists your passkeys, authenticator apps and recovery codes, with buttons that open Authentik to add one, and a link to rename or remove them
+
 ### v2026.12.29
 - :bug: Deployments: someone who added themselves can now leave. Others added by name are told an administrator added them, not that their organisation's admin did
 ### v2026.12.28

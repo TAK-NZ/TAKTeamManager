@@ -239,6 +239,26 @@ class AuthentikService {
       this.client.post(`/core/users/${userId}/set_password/`, { password })
     );
   }
+  // One user's authenticators, and whether Authentik's administrator sign-in rules apply to them (superuser).
+  // `?user=` is the only thing that narrows the device list: without it Authentik answers with EVERY user's devices, so
+  // anything but a positive numeric pk is refused here before a request is made. Never use
+  // `/authenticators/admin/static/` to count recovery codes: its answer holds the codes themselves.
+  async getUserAuthenticators(userId) {
+    if (!/^[1-9]\d*$/.test(String(userId))) {
+      throw new Error('A numeric Authentik user id is required to list authenticators');
+    }
+    const [devices, user] = await Promise.all([
+      this._authentikCall('read', () =>
+        this.client.get('/authenticators/admin/all/', { params: { user: userId } })
+      ),
+      this._authentikCall('read', () => this.client.get(`/core/users/${userId}/`))
+    ]);
+    if (!Array.isArray(devices.data)) {
+      throw new Error('Authentik did not return a list of authenticators');
+    }
+    return { devices: devices.data, isSuperuser: user.data?.is_superuser === true };
+  }
+
   // Reset of a user's MFA, after an administrator has checked who the person is (see MfaResetService).
   //
   // `GET /authenticators/admin/all/?user=<id>` lists every authenticator the caller may view for that user, of every

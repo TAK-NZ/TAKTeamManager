@@ -112,6 +112,8 @@ const routes = {
   'GET /api/users/inactivity': ['user:inactivity_report:global'],
   'GET /api/users/inactivity-report': ['user:inactivity_report:global'],
   'GET /api/users/me': ['user:read:own'],
+  // The caller's own passkeys, authenticator apps and recovery codes; no user in the path or query.
+  'GET /api/users/me/authenticators': ['user:read:own'],
   'POST /api/users/:userId/resend-welcome': ['user:resend_welcome:team_admin'],
   // MFA reset: row-scoped like resend-welcome (Global_Manager, or an admin of one of the target's teams). The route
   // adds what a resolver cannot: no self-reset, no team device, an Authentik administrator only for a Global_Manager.
