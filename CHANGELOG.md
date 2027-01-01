@@ -13,6 +13,11 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.19
+
+- :bug: The inactive-account list counts the day Team Manager made an account's record only when the account has no sign-in, device connection or unsuspension. Counting it always hid every account whose record was newer than the limit
+- :white_check_mark: A real-Postgres test with records newer than the activity
+
 ### v2026.12.18
 
 - :rocket: The TAK role is hidden for now: on the Dashboard, the member, admin and device lists, the member edit row and the Enrollment page. People set their own role in their TAK app, so the stored one can differ from the one on the map. It is still stored and synced to Authentik, and `client/src/utils/takRoleVisibility.js` shows it again
