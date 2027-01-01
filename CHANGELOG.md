@@ -15,6 +15,7 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 
 ### Unreleased
 - :rocket: **Demo reads the TAK Server admin certificate with the per-stack keystore passphrase.** The Demo deployment no longer sets `takLegacyKeystorePass=true`. Deploy it only after the Demo TAK Server has its new PKI (TAK-NZ/tak-infra#224).
+- :rocket: The inactive-account reminders and suspension are on in the `prod` profile, and Demo Deployment switches them on too (`--context inactivitySuspensionEnabled=true`). The `dev-test` profile stays off
 
 ### v2026.12.23
 

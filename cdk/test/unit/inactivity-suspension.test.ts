@@ -6,7 +6,7 @@ import { inactivityEnvironment } from '../../lib/utils/inactivity';
 
 /**
  * Inactive-account settings (app.inactivitySuspension / --context inactivitySuspensionEnabled). The web task (the
- * report) and the Sync_Worker (reminders and suspension) get the same values. Off in both cdk.json profiles.
+ * report) and the Sync_Worker (reminders and suspension) get the same values. On in the prod profile, off in dev-test.
  */
 const CONTEXT = { usePreBuiltImages: 'true', imageTag: 'v1.2.3' };
 const SETTINGS = { enabled: false, suspendAfterDays: 365, adminSuspendAfterDays: 183, reminderDays: [60, 30, 7] };
@@ -27,11 +27,10 @@ function inactivityByContainer(template: Template): Record<string, Record<string
 }
 
 describe('cdk.json', () => {
-  it('carries the settings in both profiles, with suspension off', () => {
+  it('carries the settings in both profiles, with suspension on in prod only', () => {
     const cdkJson = JSON.parse(fs.readFileSync(path.join(__dirname, '../../cdk.json'), 'utf8'));
-    for (const env of ['dev-test', 'prod']) {
-      expect(cdkJson.context[env].app.inactivitySuspension).toEqual(SETTINGS);
-    }
+    expect(cdkJson.context['dev-test'].app.inactivitySuspension).toEqual(SETTINGS);
+    expect(cdkJson.context.prod.app.inactivitySuspension).toEqual({ ...SETTINGS, enabled: true });
   });
 });
 
@@ -43,8 +42,16 @@ describe.each(['dev-test', 'prod'] as const)('%s', (envType) => {
     INACTIVITY_REMINDER_DAYS: '60,30,7'
   });
 
-  it('gives the web task and the sync worker the settings, switched off', () => {
+  const byDefault = envType === 'prod' ? 'true' : 'false';
+
+  it(`gives the web task and the sync worker the settings, with suspension ${byDefault} by default`, () => {
     const { template } = synthTemplate(envType, CONTEXT);
+    expect(inactivityByContainer(template))
+      .toEqual({ AppContainer: expected(byDefault), SyncWorkerContainer: expected(byDefault) });
+  });
+
+  it('is switched off for both with --context inactivitySuspensionEnabled=false', () => {
+    const { template } = synthTemplate(envType, { ...CONTEXT, inactivitySuspensionEnabled: 'false' });
     expect(inactivityByContainer(template))
       .toEqual({ AppContainer: expected('false'), SyncWorkerContainer: expected('false') });
   });

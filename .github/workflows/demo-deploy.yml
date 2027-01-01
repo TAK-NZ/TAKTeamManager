@@ -12,6 +12,8 @@ name: Demo Deployment
 #   stackName=<DEMO_STACK_NAME>          deploy as TAK-<name>-TAKTeamManager and import the demo account's
 #                                        TAK-<name>-BaseInfra exports, not the baked-in "Dev" name from cdk.json
 #   useS3TAKTeamManagerConfigFile=true   the ECS task loads the ops-editable config file from S3
+#   inactivitySuspensionEnabled=true     accounts with no recent activity are emailed reminders, then suspended
+#                                        (docs/ARCHITECTURE.md, "Inactive accounts"). Off in cdk.json.
 #
 # The change-set check blocks resource replacements as well as deletes (BLOCK_REPLACEMENTS), because the stack holds
 # a database.
@@ -35,6 +37,7 @@ env:
     --context envType=dev-test
     --context stackName=${{ vars.DEMO_STACK_NAME }}
     --context useS3TAKTeamManagerConfigFile=true
+    --context inactivitySuspensionEnabled=true
 jobs:
   # CDK infrastructure tests (separate from the app-level ci.yml).
   test:

@@ -101,7 +101,7 @@
         "cloudtakSessionsEnabled": true,
         "takGroupRefreshDelaySeconds": 360,
         "inactivitySuspension": {
-          "enabled": false,
+          "enabled": true,
           "suspendAfterDays": 365,
           "adminSuspendAfterDays": 183,
           "reminderDays": [60, 30, 7]
