@@ -1,6 +1,6 @@
 /**
- * The date-driven side of deployments: remind the people responsible before a temporary deployment ends, and end it
- * once its end date has passed. Both are safe to repeat.
+ * The date-driven side of deployments: remind each organisation before its end date on a temporary deployment, take it
+ * off once the date has passed, and ask for a yearly review of standing channels. All are safe to repeat.
  */
 const pool = require('../config/database');
 const logger = require('../config/logger').createLogger('DeploymentNotices');
@@ -60,51 +60,64 @@ async function sendToEach(recipients, templateKey, variables, mailer) {
   return sent;
 }
 
-/** End every temporary deployment whose end date is before today (the end date itself is still covered). */
+/** Apply every end date before today: organisations leave, and a channel left with nobody closes. */
 async function endExpired({ db = pool, today = deployments.today() } = {}) {
-  const expired = await db.query(
-    'SELECT id, country_code FROM deployments WHERE ended_at IS NULL AND ends_at < $1::date',
+  const due = await db.query(
+    `SELECT d.id, d.country_code FROM deployments d
+     WHERE d.ended_at IS NULL AND (
+       EXISTS (SELECT 1 FROM deployment_organisations o WHERE o.deployment_id = d.id AND o.ends_at < $1::date)
+       OR (d.ends_at < $1::date AND NOT EXISTS (SELECT 1 FROM deployment_organisations o WHERE o.deployment_id = d.id))
+     )`,
     [today]
   );
-  for (const row of expired.rows) {
+  const record = (action, deploymentId, details) =>
+    writeAuditLog({ userId: null, action, resourceType: 'deployment', resourceId: deploymentId, details });
+  let changed = 0;
+  for (const row of due.rows) {
     try {
-      await deployments.transaction((client) => deployments.endWithClient(client, row.id, null));
-      await writeAuditLog({
-        userId: null,
-        action: 'deployment.end_date_reached',
-        resourceType: 'deployment',
-        resourceId: row.id,
-        details: { countryCode: row.country_code }
-      });
+      const { organisationIds, ended } = await deployments.expire(row.id, today);
+      for (const organisationId of organisationIds) {
+        await record('deployment.organisation_end_date_reached', row.id, { countryCode: row.country_code, organisationId });
+      }
+      if (ended) await record('deployment.end_date_reached', row.id, { countryCode: row.country_code });
+      changed += 1;
     } catch (error) {
-      logger.error({ err: error, deploymentId: row.id }, 'Could not end an expired deployment');
+      logger.error({ err: error, deploymentId: row.id }, 'Could not apply a deployment end date');
     }
   }
-  return expired.rows.length;
+  return changed;
 }
 
-/** Remind the owner's admins, or the Global Managers where there are none. */
+/** Remind each organisation's admins before its end date, or the Global Managers where it has none. */
 async function sendEndReminders({ db = pool, today = deployments.today(), mailer, reminderDays = getReminderDays() } = {}) {
   if (reminderDays.length === 0) return 0;
   const result = await db.query(
-    `SELECT id, country_code, owner_team_id, ends_at::text AS ends_at, reminded_days
-     FROM deployments WHERE ended_at IS NULL AND ends_at >= $1::date`,
+    `SELECT o.deployment_id, o.team_id, o.ends_at::text AS ends_at, o.reminded_days,
+            t.name AS organisation_name, d.country_code
+     FROM deployment_organisations o
+     JOIN deployments d ON d.id = o.deployment_id AND d.ended_at IS NULL
+     JOIN teams t ON t.id = o.team_id
+     WHERE o.ends_at >= $1::date`,
     [today]
   );
   let reminded = 0;
   for (const row of result.rows) {
     const threshold = dueReminder(daysBetween(today, row.ends_at), reminderDays, row.reminded_days);
     if (threshold === null) continue;
-    let recipients = row.owner_team_id ? await organisationAdmins(row.owner_team_id, db) : [];
+    let recipients = await organisationAdmins(row.team_id, db);
     if (recipients.length === 0) recipients = await globalManagers(db);
     const sent = await sendToEach(recipients, 'deployment_end_reminder', {
       deployment_name: channelName(row.country_code, resolveChannelFolderSeparator()),
+      organisation_name: escapeHtml(row.organisation_name),
       end_date: longDate(row.ends_at),
-      deployment_url: deploymentUrl(row.id)
+      deployment_url: deploymentUrl(row.deployment_id)
     }, mailer || new EmailService());
     // Nothing delivered: leave it unmarked, so a later run tries again.
     if (sent > 0) {
-      await db.query('UPDATE deployments SET reminded_days = $2 WHERE id = $1', [row.id, threshold]);
+      await db.query(
+        'UPDATE deployment_organisations SET reminded_days = $3 WHERE deployment_id = $1 AND team_id = $2',
+        [row.deployment_id, row.team_id, threshold]
+      );
       reminded += 1;
     }
   }

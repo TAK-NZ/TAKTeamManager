@@ -137,7 +137,7 @@ export default function Deployments() {
               typeColumn,
               ownerColumn,
               { header: 'Your people', right: true, cell: (d) => d.organisationPeople },
-              endsColumn,
+              { header: 'Your end date', cell: (d) => <EndDate deployment={d} /> },
               manageLink((d) => (d.organisationPeople === 0 ? 'Add people' : 'Manage'))
             ]}
           />
@@ -166,7 +166,7 @@ export default function Deployments() {
             columns={[
               nameColumn,
               typeColumn,
-              { header: 'Owner', cell: (d) => (<>{ownerName(d)} {!d.listed && <Badge>Unlisted</Badge>}</>) },
+              ownerColumn,
               { header: 'Organisations', right: true, cell: (d) => d.organisationCount },
               { header: 'People', right: true, cell: (d) => d.people },
               endsColumn,

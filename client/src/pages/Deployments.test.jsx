@@ -19,6 +19,8 @@ vi.mock('../services/api', () => ({
     addAddition: vi.fn(),
     removeAddition: vi.fn(),
     end: vi.fn(),
+    removeOrganisation: vi.fn(),
+    setEndDate: vi.fn(),
     seedStanding: vi.fn(),
     requests: vi.fn().mockResolvedValue({ data: { requests: [] } }),
     requestToJoin: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() 
 
 const canada = {
   id: 3, countryCode: 'CAN', name: 'Overseas - Canada', description: 'Wildfire support', standing: false,
-  owner: { id: 1, name: 'Fire' }, endsAt: '2099-08-30', endedAt: null, listed: true
+  owner: { id: 1, name: 'Fire' }, endsAt: '2099-08-30', endedAt: null
 }
 const member = {
   isGlobalManager: false, isOrgAdmin: false, canCreate: false, organisation: { id: 2, name: 'Police' },
@@ -121,7 +123,7 @@ describe('Deployments', () => {
     await act(async () => dialog().querySelector('form').requestSubmit())
 
     expect(deploymentsAPI.create).toHaveBeenCalledWith({
-      countryCode: 'JPN', endsAt: '2099-01-01', description: '', listed: true, ownerTeamId: null, invite: [1]
+      countryCode: 'JPN', endsAt: '2099-01-01', description: '', ownerTeamId: null, invite: [1]
     })
   })
 
@@ -149,7 +151,7 @@ describe('DeploymentDetail', () => {
     ...canada, canManage: false, isGlobalManager: false,
     organisations: [
       { id: 1, name: 'Fire', joinedAt: '2027-07-02T00:00:00Z', isOwner: true, people: 59, canRemove: false, canManagePeople: false },
-      { id: 2, name: 'Police', joinedAt: '2027-07-03T00:00:00Z', isOwner: false, people: 0, canRemove: true, canManagePeople: true }
+      { id: 2, name: 'Police', joinedAt: '2027-07-03T00:00:00Z', isOwner: false, isOwn: true, endsAt: '2099-08-30', people: 0, canRemove: true, canSetEndDate: true, canManagePeople: true }
     ],
     additions: []
   }
@@ -198,6 +200,31 @@ describe('DeploymentDetail', () => {
     await click(all('button').find((b) => b.textContent.startsWith('Approve')))
 
     expect(deploymentsAPI.approveRequest).toHaveBeenCalledWith(5)
+  })
+
+  it("changes the viewer's own organisation's end date", async () => {
+    deploymentsAPI.detail.mockResolvedValue({ data: detail })
+    deploymentsAPI.setEndDate.mockResolvedValue({ data: {} })
+    await renderAt('/deployments/3')
+
+    await click(all('button').find((b) => b.textContent.startsWith('Change')))
+    await change('#organisation-end', '2099-09-30')
+    await act(async () => dialog().querySelector('form').requestSubmit())
+
+    expect(deploymentsAPI.setEndDate).toHaveBeenCalledWith(3, 2, '2099-09-30')
+  })
+
+  it('leaves the deployment for their own organisation and returns to the list', async () => {
+    deploymentsAPI.detail.mockResolvedValue({ data: detail })
+    deploymentsAPI.overview.mockResolvedValue({ data: { ...member, mine: [] } })
+    deploymentsAPI.removeOrganisation.mockResolvedValue({ data: {} })
+    await renderAt('/deployments/3')
+
+    await click(all('button').find((b) => b.textContent.startsWith('Leave')))
+    await click(button('Leave'))
+
+    expect(deploymentsAPI.removeOrganisation).toHaveBeenCalledWith(3, 2)
+    expect(headings()).toEqual(['Your deployments'])
   })
 
   it('answers with "not found" for a deployment the viewer may not open', async () => {

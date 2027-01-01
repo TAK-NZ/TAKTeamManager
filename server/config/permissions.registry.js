@@ -633,7 +633,8 @@ const routes = {
 // Overseas deployments (server/routes/deployments.js), all 404 while DEPLOYMENT_CHANNELS_ENABLED is off.
 // 'deployment:read' is held by everyone: each response is built for the viewer, and the detail page answers 404 to
 // anyone who is neither a Global_Manager nor an admin of a participating Organisation. Every other identifier is
-// resolver-gated in authorize.js, except 'deployment:admin', which only a Global_Manager's '*' satisfies.
+// resolver-gated in authorize.js, except 'deployment:admin' (standing channels, and closing a channel for everyone),
+// which only a Global_Manager's '*' satisfies.
 Object.assign(routes, {
   'GET /api/deployments': ['deployment:read'],
   'GET /api/deployments/nav': ['deployment:read'],
@@ -643,7 +644,8 @@ Object.assign(routes, {
   'POST /api/deployments': ['deployment:create'],
   'POST /api/deployments/seed-standing': ['deployment:admin'],
   'PATCH /api/deployments/:deploymentId': ['deployment:manage'],
-  'POST /api/deployments/:deploymentId/end': ['deployment:manage'],
+  'POST /api/deployments/:deploymentId/end': ['deployment:admin'],
+  'PATCH /api/deployments/:deploymentId/organisations/:teamId': ['deployment:organisation:update'],
   'POST /api/deployments/:deploymentId/organisations': ['deployment:manage'],
   'DELETE /api/deployments/:deploymentId/organisations/:teamId': ['deployment:organisation:remove'],
   'POST /api/deployments/:deploymentId/additions': ['deployment:people'],

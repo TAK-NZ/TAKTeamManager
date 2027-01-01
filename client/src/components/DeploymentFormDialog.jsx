@@ -6,7 +6,7 @@ import { Modal, Field, errorText, todayIso } from './DeploymentParts'
 /** Create a deployment, or reopen an ended one for the same country. */
 export default function DeploymentFormDialog({ isGlobalManager, organisationName, onClose, onCreated }) {
   const [options, setOptions] = useState(null)
-  const [form, setForm] = useState({ countryCode: '', endsAt: '', description: '', ownerTeamId: '', invite: [], listed: true })
+  const [form, setForm] = useState({ countryCode: '', endsAt: '', description: '', ownerTeamId: '', invite: [] })
   const [saving, setSaving] = useState(false)
   // The active deployment already holding the chosen country, when the server offers asking to join it.
   const [taken, setTaken] = useState(null)
@@ -43,7 +43,6 @@ export default function DeploymentFormDialog({ isGlobalManager, organisationName
         countryCode: form.countryCode,
         endsAt: standing ? null : form.endsAt,
         description: form.description,
-        listed: form.listed,
         ownerTeamId: form.ownerTeamId ? Number(form.ownerTeamId) : null,
         invite: form.invite
       })
@@ -85,7 +84,7 @@ export default function DeploymentFormDialog({ isGlobalManager, organisationName
         {standing ? (
           <p className="text-sm text-gray-600 dark:text-gray-400">A standing Pacific channel has no end date.</p>
         ) : (
-          <Field id="deployment-end" label="End date" hint="Everyone is removed after this day. You can extend it.">
+          <Field id="deployment-end" label="End date" hint="People are removed after this day. Each organisation can then change its own date.">
             <input id="deployment-end" type="date" className="input" required min={todayIso()} value={form.endsAt} onChange={set('endsAt')} />
           </Field>
         )}
@@ -141,16 +140,6 @@ export default function DeploymentFormDialog({ isGlobalManager, organisationName
             </ul>
           )}
         </Field>
-
-        <label className="flex items-start gap-2 -m-2 p-2 rounded-lg cursor-pointer text-sm text-gray-700 dark:text-gray-300">
-          <input
-            type="checkbox"
-            className="mt-1"
-            checked={form.listed}
-            onChange={(event) => setForm((current) => ({ ...current, listed: event.target.checked }))}
-          />
-          <span>List it for other organisations, so they can ask to join</span>
-        </label>
 
         {!isGlobalManager && organisationName && (
           <p className="text-sm text-gray-600 dark:text-gray-400">Owner: <strong>{organisationName}</strong></p>
