@@ -18,6 +18,13 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 - :rocket: A country's overseas channel is shared: each organisation has its own end date and can leave, and the channel closes when the last one has gone. Only a Global Manager can close it for everyone
 - :rocket: There are no unlisted deployments any more, so one organisation cannot block a country for the others
 
+### v2026.12.22
+- :rocket: A channel change now reaches a connected TAK client about 6 minutes after it is made: Team Manager asks TAK Server to re-read the person's groups once Authentik's LDAP has them. Needs device management; `app.takGroupRefreshDelaySeconds` in cdk.json, `0` switches it off.
+- :rocket: Custom channel members are checked to belong to the channel's team.
+- :rocket: Changing a custom channel member's permission or removing them, moving them to another team, and moving their team all take them out of every group of the channel they should no longer be in.
+- :rocket: A custom channel's member list is for the admins of its team and Global Managers.
+- :rocket: A team's channel list is for the people who can see the team.
+
 ### v2026.12.21
 
 - :bug: The Dashboard's Overseas channel folder has the Deployments globe instead of the plain folder icon

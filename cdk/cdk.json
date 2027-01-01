@@ -41,6 +41,7 @@
         "deviceManagementEnabled": true,
         "offlineMapsEnabled": true,
         "cloudtakSessionsEnabled": true,
+        "takGroupRefreshDelaySeconds": 360,
         "inactivitySuspension": {
           "enabled": false,
           "suspendAfterDays": 365,
@@ -98,6 +99,7 @@
         "deviceManagementEnabled": true,
         "offlineMapsEnabled": true,
         "cloudtakSessionsEnabled": true,
+        "takGroupRefreshDelaySeconds": 360,
         "inactivitySuspension": {
           "enabled": false,
           "suspendAfterDays": 365,

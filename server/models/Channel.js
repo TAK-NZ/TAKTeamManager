@@ -50,6 +50,26 @@ class Channel {
     return result.rows[0];
   }
 
+  /**
+   * The ids among `userIds` that are not in the team's Member_List (no direct or inherited membership). A team's
+   * channels take only its own members.
+   *
+   * @param {number|string} teamId
+   * @param {Array<number>} userIds
+   * @returns {Promise<number[]>}
+   */
+  static async findUsersOutsideTeam(teamId, userIds) {
+    const result = await pool.query(
+      `SELECT requested.id
+       FROM unnest($2::int[]) AS requested(id)
+       WHERE NOT EXISTS (
+         SELECT 1 FROM team_memberships tm WHERE tm.team_id = $1 AND tm.user_id = requested.id
+       )`,
+      [teamId, userIds]
+    );
+    return result.rows.map((row) => row.id);
+  }
+
   static async getByTeam(teamId) {
     const result = await pool.query('SELECT * FROM channels WHERE team_id = $1 ORDER BY is_primary DESC, name', [teamId]);
     return result.rows;
@@ -112,6 +132,28 @@ class Channel {
   }
 
   /**
+   * The channel's Authentik groups: read and write, read only, write only. A person should be in at most one.
+   *
+   * @param {{authentik_group_id?: string|null, authentik_read_group_id?: string|null, authentik_write_group_id?: string|null}} channel
+   * @returns {string[]}
+   */
+  static groupIds(channel) {
+    return [channel.authentik_group_id, channel.authentik_read_group_id, channel.authentik_write_group_id].filter(Boolean);
+  }
+
+  /** Queues taking a person out of each of these Authentik groups; one they are not in is unaffected. */
+  static async publishRemovalFromGroups(groupIds, userId, actorId = null, client = null) {
+    for (const groupId of groupIds) {
+      await EventPublisher.publishOperation(
+        'remove_user_from_group',
+        { target_user_id: userId, target_group_id: groupId },
+        actorId,
+        client
+      );
+    }
+  }
+
+  /**
    * Bugfix (Channels tab has no remove-member action): removes one
    * user's `channel_memberships` row for `channelId` and, when a
    * matching Authentik group id can be resolved for their CURRENT
@@ -140,7 +182,7 @@ class Channel {
     const channel = channelResult.rows[0];
 
     const membershipResult = await executor.query(
-      'DELETE FROM channel_memberships WHERE channel_id = $1 AND user_id = $2 RETURNING permission',
+      'DELETE FROM channel_memberships WHERE channel_id = $1 AND user_id = $2 RETURNING user_id',
       [channelId, userId]
     );
 
@@ -149,19 +191,8 @@ class Channel {
     }
 
     if (channel) {
-      const permission = membershipResult.rows[0].permission;
-      const targetGroupId = this.resolveGroupIdForPermission(channel, permission);
-      if (targetGroupId) {
-        await EventPublisher.publishOperation(
-          'remove_user_from_group',
-          {
-            target_user_id: userId,
-            target_group_id: targetGroupId
-          },
-          null,
-          client
-        );
-      }
+      // All three, whatever the row says: it records only the latest permission.
+      await this.publishRemovalFromGroups(this.groupIds(channel), userId, null, client);
     }
 
     return true;
