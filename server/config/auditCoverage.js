@@ -100,6 +100,7 @@ const auditCoverage = {
   'PATCH /api/deployments/:deploymentId': { action: 'deployment.update' },
   'POST /api/deployments/:deploymentId/end': { action: 'deployment.end' },
   'POST /api/deployments/:deploymentId/organisations': { action: 'deployment.invite_organisation' },
+  'PATCH /api/deployments/:deploymentId/organisations/:teamId': { action: 'deployment.set_end_date' },
   'DELETE /api/deployments/:deploymentId/organisations/:teamId': { action: 'deployment.remove_organisation' },
   'POST /api/deployments/:deploymentId/additions': { action: 'deployment.add_people' },
   'DELETE /api/deployments/:deploymentId/additions/:additionId': { action: 'deployment.remove_people' },

@@ -41,7 +41,7 @@ const isOrgAdminOf = (actor, teamId) => Boolean(actor.isOrgAdmin) && teamId != n
 const canCreate = (actor) =>
   Boolean(actor.isGlobalManager || (actor.isOrgAdmin && actor.isNzOrganisation));
 
-/** Invite organisations, change the end date, end: Global Managers or the owner organisation's admins. */
+/** Invite and remove organisations, edit the description: Global Managers or the owner organisation's admins. */
 const canManage = (actor, deployment) =>
   Boolean(actor.isGlobalManager) || isOrgAdminOf(actor, deployment.owner_team_id);
 
@@ -49,10 +49,16 @@ const canManage = (actor, deployment) =>
 const canManagePeople = (actor, organisationId) =>
   Boolean(actor.isGlobalManager) || isOrgAdminOf(actor, organisationId);
 
-/** The owner never leaves; otherwise whoever manages the deployment, or the organisation withdrawing itself. */
+/** An organisation leaves (its own admins), or whoever manages the deployment removes it. */
 const canRemoveOrganisation = (actor, deployment, organisationId) =>
-  deployment.owner_team_id !== organisationId &&
-  (canManage(actor, deployment) || isOrgAdminOf(actor, organisationId));
+  canManage(actor, deployment) || canManagePeople(actor, organisationId);
+
+/**
+ * Who owns a deployment once its owner has left: the New Zealand organisation staying longest. A standing channel, or
+ * one with only foreign partners left, goes back to the Global Managers. `remaining` is ordered latest end date first.
+ */
+const nextOwner = (remaining, standing) =>
+  (standing ? null : remaining.find((organisation) => !organisation.country_code)?.team_id) ?? null;
 
 /** The page of one deployment: Global Managers, or an org admin of a participating organisation. */
 const canViewDetail = (actor, participantIds) =>
@@ -92,6 +98,7 @@ module.exports = {
   canManage,
   canManagePeople,
   canRemoveOrganisation,
+  nextOwner,
   canViewDetail,
   isIsoDate
 };

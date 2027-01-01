@@ -54,17 +54,13 @@ function Confirm({ title, children, confirmLabel, onConfirm, onClose }) {
 
 function EditDialog({ deployment, organisations, onSave, onClose }) {
   const [form, setForm] = useState({
-    endsAt: deployment.endsAt || '',
     description: deployment.description || '',
-    listed: deployment.listed,
     ownerTeamId: deployment.owner?.id || ''
   })
   const submit = (event) => {
     event.preventDefault()
     onSave({
       description: form.description,
-      listed: form.listed,
-      ...(deployment.standing ? {} : { endsAt: form.endsAt }),
       ...(deployment.isGlobalManager ? { ownerTeamId: form.ownerTeamId ? Number(form.ownerTeamId) : null } : {})
     })
   }
@@ -80,11 +76,6 @@ function EditDialog({ deployment, organisations, onSave, onClose }) {
       }
     >
       <form id="deployment-edit" onSubmit={submit} className="space-y-4">
-        {!deployment.standing && (
-          <Field id="edit-end" label="End date" hint="Everyone is removed after this day.">
-            <input id="edit-end" type="date" className="input" required min={todayIso()} value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} />
-          </Field>
-        )}
         <Field id="edit-description" label="Description">
           <input id="edit-description" className="input" maxLength={500} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </Field>
@@ -96,10 +87,32 @@ function EditDialog({ deployment, organisations, onSave, onClose }) {
             </select>
           </Field>
         )}
-        <label className="flex items-start gap-2 -m-2 p-2 rounded-lg cursor-pointer text-sm text-gray-700 dark:text-gray-300">
-          <input type="checkbox" className="mt-1" checked={form.listed} onChange={(e) => setForm({ ...form, listed: e.target.checked })} />
-          <span>List it for other organisations, so they can ask to join</span>
-        </label>
+      </form>
+    </Modal>
+  )
+}
+
+function EndDateDialog({ organisation, onSave, onClose }) {
+  const [endsAt, setEndsAt] = useState(organisation.endsAt || '')
+  const submit = (event) => {
+    event.preventDefault()
+    onSave(endsAt)
+  }
+  return (
+    <Modal
+      title={`End date for ${organisation.name}`}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" form="deployment-end-date" className="btn-primary">Save</button>
+        </>
+      }
+    >
+      <form id="deployment-end-date" onSubmit={submit}>
+        <Field id="organisation-end" label="End date" hint="Its people are removed after this day. Other organisations keep their own dates.">
+          <input id="organisation-end" type="date" className="input" required min={todayIso()} value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
+        </Field>
       </form>
     </Modal>
   )
@@ -145,15 +158,22 @@ export default function DeploymentDetail() {
     }
   }
 
-  // Ending removes every organisation, so this page is no longer the viewer's to see: go back to the list.
-  const end = async () => {
+  /** For a change after which this page may no longer be the viewer's to see: go back to the list. */
+  const runAndLeavePage = async (action, success) => {
     try {
-      await deploymentsAPI.end(deployment.id)
-      toast.success('Deployment ended')
+      await action()
+      toast.success(success)
       navigate('/deployments')
     } catch (error) {
       toast.error(errorText(error, 'The change failed'))
     }
+  }
+
+  const removeOrganisation = (organisation) => {
+    const action = () => deploymentsAPI.removeOrganisation(deployment.id, organisation.id)
+    return organisation.isOwn && !deployment.isGlobalManager
+      ? runAndLeavePage(action, `You have left ${deployment.name}`)
+      : run(action, 'Removed')
   }
 
   const add = (organisationId, target) =>
@@ -182,21 +202,22 @@ export default function DeploymentDetail() {
             <span aria-hidden="true">·</span>
             <span>{!ended && deployment.endsAt ? 'Ends ' : ''}</span>
             <EndDate deployment={deployment} />
-            {!deployment.listed && <Badge>Unlisted</Badge>}
           </div>
         </div>
-        {deployment.canManage && (
+        {(deployment.canManage || deployment.canEnd) && (
           <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => (deployment.isGlobalManager
-                ? open(deploymentsAPI.options, { kind: 'edit' })
-                : setDialog({ kind: 'edit', data: { organisations: [] } }))}
-            >
-              Edit
-            </button>
-            {!deployment.standing && (
+            {deployment.canManage && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => (deployment.isGlobalManager
+                  ? open(deploymentsAPI.options, { kind: 'edit' })
+                  : setDialog({ kind: 'edit', data: { organisations: [] } }))}
+              >
+                Edit
+              </button>
+            )}
+            {deployment.canEnd && (
               <button type="button" className="btn-danger" onClick={() => setDialog({ kind: 'end' })}>End deployment</button>
             )}
           </div>
@@ -208,7 +229,9 @@ export default function DeploymentDetail() {
       {!ended && (
         <Section
           title={`Organisations (${deployment.organisations.length})`}
-          note="Each organisation's admins choose their own people."
+          note={deployment.standing
+            ? "Each organisation's admins choose their own people."
+            : "Each organisation's admins choose their own people and end date. The channel closes when the last one leaves."}
           action={deployment.canManage && (
             <button type="button" className="btn-secondary flex items-center" onClick={() => open(deploymentsAPI.options, { kind: 'invite' })}>
               <PlusIcon className="h-4 w-4 mr-2" aria-hidden="true" />Invite organisation
@@ -222,11 +245,26 @@ export default function DeploymentDetail() {
               { header: 'Organisation', cell: (o) => (<><span className="font-medium">{o.name}</span> {o.isOwner && <Badge>Owner</Badge>}</>) },
               { header: 'People', right: true, cell: (o) => o.people },
               { header: 'Joined', cell: (o) => <FormattedDate value={o.joinedAt} precision={DATE_PRECISION.DATE} /> },
+              ...(deployment.standing
+                ? []
+                : [{
+                    header: 'Until',
+                    cell: (o) => (
+                      <span className="inline-flex flex-wrap items-center gap-3">
+                        <EndDate deployment={{ endsAt: o.endsAt }} />
+                        {o.canSetEndDate && (
+                          <LinkButton onClick={() => setDialog({ kind: 'endDate', organisation: o })}>
+                            Change<span className="sr-only"> end date for {o.name}</span>
+                          </LinkButton>
+                        )}
+                      </span>
+                    )
+                  }]),
               {
                 right: true,
                 cell: (o) => o.canRemove && (
                   <LinkButton danger onClick={() => setDialog({ kind: 'removeOrganisation', organisation: o })}>
-                    Remove<span className="sr-only"> {o.name}</span>
+                    {o.isOwn ? 'Leave' : 'Remove'}<span className="sr-only"> {o.name}</span>
                   </LinkButton>
                 )
               }
@@ -303,22 +341,32 @@ export default function DeploymentDetail() {
       )}
       {dialog?.kind === 'removeOrganisation' && (
         <Confirm
-          title="Remove organisation"
-          confirmLabel="Remove"
+          title={dialog.organisation.isOwn ? 'Leave deployment' : 'Remove organisation'}
+          confirmLabel={dialog.organisation.isOwn ? 'Leave' : 'Remove'}
           onClose={() => setDialog(null)}
-          onConfirm={() => run(() => deploymentsAPI.removeOrganisation(deployment.id, dialog.organisation.id), 'Removed')}
+          onConfirm={() => removeOrganisation(dialog.organisation)}
         >
           Everyone {dialog.organisation.name} added loses {deployment.name}.
+          {dialog.organisation.isOwner && ' Another organisation, or TAK.NZ, takes over as the owner.'}
+          {!deployment.standing && deployment.organisations.length === 1 && ' It is the last organisation, so the channel closes.'}
         </Confirm>
+      )}
+      {dialog?.kind === 'endDate' && (
+        <EndDateDialog
+          organisation={dialog.organisation}
+          onClose={() => setDialog(null)}
+          onSave={(endsAt) => run(() => deploymentsAPI.setEndDate(deployment.id, dialog.organisation.id, endsAt), 'Saved')}
+        />
       )}
       {dialog?.kind === 'end' && (
         <Confirm
           title="End deployment"
           confirmLabel="End deployment"
           onClose={() => setDialog(null)}
-          onConfirm={end}
+          onConfirm={() => runAndLeavePage(() => deploymentsAPI.end(deployment.id), 'Deployment ended')}
         >
-          Everyone loses {deployment.name} now. Creating a deployment for this country again starts with nobody on it.
+          Every organisation on it loses {deployment.name} now, not only yours. Creating a deployment for this country
+          again starts with nobody on it.
         </Confirm>
       )}
     </div>

@@ -308,6 +308,8 @@ const rowScopedResolvers = {
   'deployment:options': async (req) => (await deploymentActor(req)).isOrgAdmin,
   'deployment:manage': resolveDeploymentManage,
   'deployment:people': resolveDeploymentPeople,
+  'deployment:organisation:update': async (req) =>
+    deploymentRules.canManagePeople(await deploymentActor(req), Number(req.params.teamId)),
   'deployment:organisation:remove': async (req) => {
     const [actor, deployment] = await Promise.all([
       deploymentActor(req),

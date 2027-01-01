@@ -13,6 +13,11 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.23
+
+- :rocket: A country's overseas channel is shared: each organisation has its own end date and can leave, and the channel closes when the last one has gone. Only a Global Manager can close it for everyone
+- :rocket: There are no unlisted deployments any more, so one organisation cannot block a country for the others
+
 ### v2026.12.21
 
 - :bug: The Dashboard's Overseas channel folder has the Deployments globe instead of the plain folder icon

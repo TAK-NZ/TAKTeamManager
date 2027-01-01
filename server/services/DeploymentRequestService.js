@@ -41,7 +41,7 @@ async function requestToJoin(actor, deploymentId, type) {
     } else {
       if (!actor.isOrgAdmin) throw new DeploymentError(403, 'Only an org admin can ask for the organisation to join');
       if (ours) throw new DeploymentError(409, 'Your organisation is already on this deployment');
-      if (!actor.isNzOrganisation || !deployment.listed) throw notFound();
+      if (!actor.isNzOrganisation) throw notFound();
     }
 
     const saved = await client.query(

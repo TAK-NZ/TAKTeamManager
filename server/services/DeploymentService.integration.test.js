@@ -220,9 +220,8 @@ describe('what each role sees', () => {
     await expect(deployments.detail(await actor('fran'), id)).rejects.toMatchObject({ status: 404 });
   });
 
-  it('lists other deployments to New Zealand org admins only, without unlisted ones', async () => {
+  it('lists other deployments to New Zealand org admins only', async () => {
     await createCanada();
-    await deployments.create(await actor('paula'), { countryCode: 'JPN', endsAt: future, listed: false });
     expect((await deployments.overview(await actor('fran'))).otherDeployments.map((d) => d.countryCode))
       .toEqual(['CAN']);
     expect((await deployments.overview(await actor('tina'))).otherDeployments).toEqual([]);
@@ -269,14 +268,23 @@ describe('the routes and their authorization', () => {
     expect((await as('gina', true).post('/api/deployments/seed-standing')).status).toBe(200);
   });
 
-  it('lets only the owner manage, and each organisation change only its own people', async () => {
+  it('lets only the owner manage, and each organisation change only its own people and date', async () => {
     const { id } = (await create('paula', { invite: [ids.Fire] })).body;
     const url = `/api/deployments/${id}`;
+    const date = (name, organisationId) =>
+      as(name).patch(`${url}/organisations/${organisationId}`).send({ endsAt: '2099-02-01' });
 
-    expect((await as('fran').patch(url).send({ endsAt: '2099-02-01' })).status).toBe(403);
-    expect((await as('fran').post(`${url}/end`)).status).toBe(403);
+    expect((await as('fran').patch(url).send({ description: 'Ours' })).status).toBe(403);
     expect((await as('fran').post(`${url}/organisations`).send({ teamId: ids.TongaPolice })).status).toBe(403);
-    expect((await as('paula').patch(url).send({ endsAt: '2099-02-01' })).status).toBe(200);
+    expect((await date('fran', ids.Police)).status).toBe(403);
+    expect((await date('paula', ids.Fire)).status).toBe(403);
+    expect((await date('pat', ids.Police)).status).toBe(403);
+    expect((await date('fran', ids.Fire)).status).toBe(200);
+    expect((await date('gina', ids.Fire)).status).toBe(403);
+    expect((await as('gina', true).patch(`${url}/organisations/${ids.Fire}`).send({ endsAt: '2099-03-01' })).status).toBe(200);
+    // Closing the channel for everyone is not the owner's to do.
+    expect((await as('paula').post(`${url}/end`)).status).toBe(403);
+    expect((await as('fran').post(`${url}/end`)).status).toBe(403);
 
     const add = (name, organisationId, userId) => as(name).post(`${url}/additions`).send({ organisationId, userId });
     expect((await add('fran', ids.Police, ids.pat)).status).toBe(403);
@@ -291,10 +299,10 @@ describe('the routes and their authorization', () => {
     expect((await as('fran').get(`${url}/candidates?organisationId=${ids.Fire}`)).body.users.map((u) => u.username))
       .toEqual(['fran', 'fred']);
 
-    // An organisation withdraws itself; the owner cannot be removed.
+    // An organisation leaves by itself; it cannot remove another.
     expect((await as('fran').delete(`${url}/organisations/${ids.Police}`)).status).toBe(403);
     expect((await as('fran').delete(`${url}/organisations/${ids.Fire}`)).status).toBe(200);
-    expect((await as('paula').delete(`${url}/organisations/${ids.Police}`)).status).toBe(403);
+    expect((await as('gina', true).post(`${url}/end`)).status).toBe(200);
   });
 
   it('needs the right admin to approve a request to join', async () => {
@@ -361,7 +369,7 @@ describe('the routes and their authorization', () => {
 describe('end dates', () => {
   const sentTo = (mailer) => mailer.sendEmail.mock.calls.map((call) => call[0]).sort();
 
-  it("reminds the owner's admins once per threshold, and again after the date moves", async () => {
+  it("reminds an organisation's admins once per threshold, and again after its date moves", async () => {
     const id = await createCanada({ endsAt: '2099-08-30' });
     const mailer = { sendEmail: jest.fn().mockResolvedValue({}) };
     const run = (today) => notices.sendEndReminders({ today, mailer, reminderDays: [14, 3] });
@@ -371,10 +379,10 @@ describe('end dates', () => {
     expect(await run('2099-08-21')).toBe(0);
     expect(sentTo(mailer)).toEqual(['paula@example.org']);
     expect(mailer.sendEmail.mock.calls[0][2]).toMatchObject({
-      deployment_name: 'Overseas - Canada', end_date: '30 August 2099'
+      deployment_name: 'Overseas - Canada', organisation_name: 'Police', end_date: '30 August 2099'
     });
 
-    await deployments.update(await actor('paula'), id, { endsAt: '2099-09-02' });
+    await deployments.setEndDate(await actor('paula'), id, ids.Police, '2099-09-02');
     expect(await run('2099-08-21')).toBe(1);
   });
 
@@ -444,5 +452,69 @@ describe('the cached groups the Dashboard lists', () => {
       dan: ['tak_Overseas - Tonga'],
       fred: ['tak_Teams - Fire']
     });
+  });
+});
+
+describe('a country channel shared by two organisations', () => {
+  /** Police create Canada to 30 August; Fire join and stay to 30 September. Each has one person on it. */
+  async function shared() {
+    const id = await createCanada({ endsAt: '2099-08-30', invite: [ids.Fire] });
+    await deployments.setEndDate(await actor('fran'), id, ids.Fire, '2099-09-30');
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, userId: ids.pat });
+    await deployments.addAddition(await actor('fran'), id, { organisationId: ids.Fire, userId: ids.fred });
+    return id;
+  }
+
+  it('drops each organisation after its own date, and closes after the last', async () => {
+    const id = await shared();
+    expect((await deployments.findDeployment(id)).ends_at).toBe('2099-09-30');
+
+    await notices.endExpired({ today: '2099-08-31' });
+    expect(await members(id)).toEqual(pks('fred'));
+    expect(await deployments.findDeployment(id)).toMatchObject({ ended_at: null, owner_team_id: ids.Fire });
+
+    await notices.endExpired({ today: '2099-10-01' });
+    expect(await members(id)).toEqual([]);
+    expect((await deployments.findDeployment(id)).ended_at).not.toBeNull();
+  });
+
+  it('lets the owner leave without taking the channel from anyone else', async () => {
+    const id = await shared();
+    await deployments.removeOrganisation(await actor('paula'), id, ids.Police);
+    expect(await members(id)).toEqual(pks('fred'));
+    expect(await deployments.findDeployment(id)).toMatchObject({ ended_at: null, owner_team_id: ids.Fire });
+
+    await deployments.removeOrganisation(await actor('fran'), id, ids.Fire);
+    expect((await deployments.findDeployment(id)).ended_at).not.toBeNull();
+  });
+
+  it('hands a deployment with only a foreign partner left to the Global Managers', async () => {
+    const id = await createCanada({ invite: [] });
+    await deployments.invite(await actor('gina', true), id, ids.TongaPolice);
+    await deployments.removeOrganisation(await actor('paula'), id, ids.Police);
+    expect(await deployments.findDeployment(id)).toMatchObject({ ended_at: null, owner_team_id: null });
+  });
+
+  it("shows each person their own organisation's date", async () => {
+    await shared();
+    const until = async (name) => (await deployments.overview(await actor(name))).mine.map((d) => d.endsAt);
+    expect(await until('pat')).toEqual(['2099-08-30']);
+    expect(await until('fred')).toEqual(['2099-09-30']);
+  });
+
+  it('closes a channel nobody joined once its date has passed', async () => {
+    const { id } = await deployments.create(await actor('gina', true), { countryCode: 'CAN', endsAt: '2099-08-30' });
+    await notices.endExpired({ today: '2099-08-30' });
+    expect((await deployments.findDeployment(id)).ended_at).toBeNull();
+    await notices.endExpired({ today: '2099-08-31' });
+    expect((await deployments.findDeployment(id)).ended_at).not.toBeNull();
+  });
+
+  it('has no end date to set on a standing channel, which stays open when everyone leaves', async () => {
+    const gm = await actor('gina', true);
+    const { id } = await deployments.create(gm, { countryCode: 'TON', ownerTeamId: ids.Police });
+    await expect(deployments.setEndDate(gm, id, ids.Police, future)).rejects.toThrow('no end date');
+    await deployments.removeOrganisation(gm, id, ids.Police);
+    expect(await deployments.findDeployment(id)).toMatchObject({ ended_at: null, owner_team_id: null, ends_at: null });
   });
 });

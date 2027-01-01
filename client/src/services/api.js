@@ -440,6 +440,7 @@ export const deploymentsAPI = {
   end: (id) => api.post(`/deployments/${id}/end`),
   invite: (id, teamId) => api.post(`/deployments/${id}/organisations`, { teamId }),
   removeOrganisation: (id, teamId) => api.delete(`/deployments/${id}/organisations/${teamId}`),
+  setEndDate: (id, teamId, endsAt) => api.patch(`/deployments/${id}/organisations/${teamId}`, { endsAt }),
   candidates: (id, organisationId) => api.get(`/deployments/${id}/candidates`, { params: { organisationId } }),
   addAddition: (id, data) => api.post(`/deployments/${id}/additions`, data),
   removeAddition: (id, additionId) => api.delete(`/deployments/${id}/additions/${additionId}`),
