@@ -14,6 +14,8 @@
  * when BEHAVIOUR is duplicated."
  */
 
+import { SHOW_TAK_ROLE } from '../utils/takRoleVisibility'
+
 /**
  * Mirrors `server/utils/callsignValidation.js`'s `isValidCallsignSuffix`
  * character class (letters, digits, `-`, `.`) as an HTML `pattern`,
@@ -107,18 +109,20 @@ export default function MemberEditRow({ colSpan, form, setForm, takRoleValues, s
               className="input"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">TAK Role</label>
-            <select
-              value={form.takRole}
-              onChange={(e) => setForm({ ...form, takRole: e.target.value })}
-              className="input"
-            >
-              {takRoleValues.map((role) => (
-                <option key={role} value={role}>{role}</option>
-              ))}
-            </select>
-          </div>
+          {SHOW_TAK_ROLE && (
+            <div>
+              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">TAK Role</label>
+              <select
+                value={form.takRole}
+                onChange={(e) => setForm({ ...form, takRole: e.target.value })}
+                className="input"
+              >
+                {takRoleValues.map((role) => (
+                  <option key={role} value={role}>{role}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Callsign Suffix</label>
             <input

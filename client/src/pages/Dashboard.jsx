@@ -1,3 +1,4 @@
+import { SHOW_TAK_ROLE } from '../utils/takRoleVisibility'
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { UsersIcon, UserGroupIcon, RadioIcon, ClipboardDocumentListIcon, ArrowUpRightIcon, ArrowDownLeftIcon, ArrowsRightLeftIcon, MagnifyingGlassIcon, ChevronLeftIcon, ChevronRightIcon, InformationCircleIcon, FolderIcon, FolderOpenIcon, ChevronRightIcon as ChevronRightSmall, ChevronDownIcon, ChevronUpIcon, SignalIcon, IdentificationIcon, DevicePhoneMobileIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline'
@@ -781,7 +782,7 @@ export default function Dashboard({ user }) {
                 <dd className="text-sm text-gray-900 dark:text-gray-100">{freshUser.takCallsign}</dd>
               </div>
             )}
-            {freshUser.takRole && (
+            {SHOW_TAK_ROLE && freshUser.takRole && (
               <div>
                 <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">My TAK Role</dt>
                 <dd className="flex items-center text-sm text-gray-900 dark:text-gray-100">
@@ -841,7 +842,9 @@ export default function Dashboard({ user }) {
                 </dd>
               </div>
             )}
-            <div>
+            {/* Without the role cell, col-start-1 keeps Organisation and Team on
+                their own row. */}
+            <div className={SHOW_TAK_ROLE ? undefined : 'sm:col-start-1'}>
               <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">My Organisation</dt>
               {/* Structural Organisation name (teams.name, root of the
                   Ancestor_Chain -- server/routes/users.js's `rt.name`), not

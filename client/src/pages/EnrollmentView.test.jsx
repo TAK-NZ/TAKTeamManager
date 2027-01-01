@@ -20,6 +20,14 @@ import { setDisplayTimezone, DEFAULT_DISPLAY_TIMEZONE } from '../utils/dateForma
 // `../services/api` and `../utils/platformDetection` are the only mocks.
 // `EnrollmentCountdown` and `FormattedDate` are both the REAL components.
 
+// The TAK role is hidden for now. The mock lets a test cover the shown state too.
+const roleSwitch = vi.hoisted(() => ({ show: false }))
+vi.mock('../utils/takRoleVisibility', () => ({
+  get SHOW_TAK_ROLE() {
+    return roleSwitch.show
+  },
+}))
+
 vi.mock('../services/api', () => ({
   enrollmentAPI: { generateSelf: vi.fn(), previewSelf: vi.fn() },
   configAPI: { getPublic: vi.fn() },
@@ -91,6 +99,7 @@ describe('EnrollmentView (mounted)', () => {
   let root
 
   beforeEach(() => {
+    roleSwitch.show = false
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -169,7 +178,7 @@ describe('EnrollmentView (mounted)', () => {
     expect(container.textContent).toContain(preview.username)
     expect(container.textContent).toContain('Alpha1')
     expect(container.textContent).toContain('Blue')
-    expect(container.textContent).toContain('Team Member')
+    expect(container.textContent).not.toContain('Team Member')
     expect(container.textContent).toContain('Device Enrollment Requirements')
 
     // No QR codes and no countdown before the button is clicked.
@@ -543,6 +552,7 @@ describe('EnrollmentView (mounted)', () => {
 
   // ── Criterion 15.3 ─────────────────────────────────────────────────────
   it('renders None three times for a principal with all three TAK_Attributes unset', async () => {
+    roleSwitch.show = true
     enrollmentAPI.previewSelf.mockResolvedValue({
       data: { preview: buildPreviewFixture({ takAttributes: {} }) },
     })
@@ -551,6 +561,30 @@ describe('EnrollmentView (mounted)', () => {
 
     const noneOccurrences = (container.textContent.match(/None/g) || []).length
     expect(noneOccurrences).toBe(3)
+  })
+
+  it.each([
+    { show: false, step: 'Set your Callsign and Team Color as shown above.' },
+    { show: true, step: 'Set your Callsign, Team Color and Role as shown above.' },
+  ])('shows the TAK role only when it is switched on (show: $show)', async ({ show, step }) => {
+    roleSwitch.show = show
+    enrollmentAPI.generateSelf.mockResolvedValue({ data: { enrollment: buildEnrollmentFixture() } })
+    await mount()
+    await flush()
+    const labels = Array.from(container.querySelectorAll('dt')).map((dt) => dt.textContent)
+    expect(labels.includes('Role')).toBe(show)
+
+    await act(async () => {
+      findGenerateButton().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await flush()
+    const takAwareTab = Array.from(container.querySelectorAll('button[role="tab"]')).find((button) =>
+      button.textContent.includes('TAK Aware')
+    )
+    await act(async () => {
+      takAwareTab.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(container.textContent).toContain(step)
   })
 
   // ── Bugfix: persists across a screen-wake reload (sessionStorage) ──────

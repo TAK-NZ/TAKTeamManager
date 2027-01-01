@@ -1,3 +1,4 @@
+import { SHOW_TAK_ROLE } from '../utils/takRoleVisibility'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircleIcon, CheckIcon, ClipboardDocumentIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
@@ -719,10 +720,12 @@ export default function EnrollmentView({
                   )}
                 </dd>
               </div>
-              <div>
-                <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">Role</dt>
-                <dd className="text-sm text-gray-900 dark:text-gray-100">{orNone(takAttributes.role)}</dd>
-              </div>
+              {SHOW_TAK_ROLE && (
+                <div>
+                  <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">Role</dt>
+                  <dd className="text-sm text-gray-900 dark:text-gray-100">{orNone(takAttributes.role)}</dd>
+                </div>
+              )}
               {/* Bugfix: this used to be a separate amber
                   "This account has N active TAK Server certificates"
                   note below the grid (MultipleCertificateWarning),
@@ -944,7 +947,7 @@ export default function EnrollmentView({
                           .
                         </li>
                         <li>Open TAK Aware and select "Connect to a TAK Server".</li>
-                        <li>Set your Callsign, Team Color and Role as shown above.</li>
+                        <li>Set your Callsign{SHOW_TAK_ROLE ? ', Team Color and Role' : ' and Team Color'} as shown above.</li>
                         <li>Select "Scan Android QR code".</li>
                         <li>Point the camera at the QR code below.</li>
                       </ul>
