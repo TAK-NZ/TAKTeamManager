@@ -9,6 +9,7 @@ import FormattedDate, { DATE_PRECISION, TOOLTIP_SIDES } from '../components/Form
 import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
 import { startVisibilityPausedRefresh } from '../utils/visibilityPausedRefresh'
 import EnrollmentView from './EnrollmentView'
+import DeploymentRequests from '../components/DeploymentRequests'
 
 // Requirement 11.11/11.12: pure helper computing the initial per-request
 // "Callsign Suffix" input value map from a `GET /api/requests/pending`
@@ -69,6 +70,7 @@ export default function Requests({ user }) {
   // Denial reason modal state
   const [denyingRequestId, setDenyingRequestId] = useState(null)
   const [denialReason, setDenialReason] = useState('')
+  const [deploymentRequestCount, setDeploymentRequestCount] = useState(0)
 
   // cert-expiry-notifications Requirement 7.3(a): the current viewer's own
   // devices needing renewal, visible to every user regardless of admin
@@ -290,6 +292,8 @@ export default function Requests({ user }) {
         <p className="text-gray-600 dark:text-gray-400">Review and manage your assigned tasks.</p>
       </div>
 
+      <DeploymentRequests onCount={setDeploymentRequestCount} />
+
       {/* cert-expiry-notifications Requirement 7.3(a): the current viewer's
           own devices needing renewal. Visible to every user; rendered
           first per Requirement 7.3's fixed section ordering. */}
@@ -426,7 +430,7 @@ export default function Requests({ user }) {
       )}
 
       {requests.length === 0 ? (
-        <div className="card text-center py-12">
+        deploymentRequestCount === 0 && <div className="card text-center py-12">
           <ClockIcon className="h-12 w-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
           <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">No pending requests</h3>
           <p className="text-gray-500 dark:text-gray-400">

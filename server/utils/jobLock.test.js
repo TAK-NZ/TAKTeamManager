@@ -151,6 +151,7 @@ describe('withJobLock', () => {
         'CALLSIGN_POLLER',
         'CERT_EXPIRY_NOTIFICATION',
         'DAILY_STATS_SNAPSHOT',
+        'DEPLOYMENT',
         'DEVICE_SYNC',
         'INACTIVITY',
         'OWNED_GROUP_SWEEP',

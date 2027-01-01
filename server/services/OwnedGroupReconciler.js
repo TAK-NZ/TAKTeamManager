@@ -465,6 +465,7 @@ async function readErrorBody(response) {
  * @param {number[]} memberPks - the COMPLETE desired member set (integer
  *   Authentik user pks). Authentik's users array is `type: integer`.
  * @param {object} logContext - extra fields for the structured log line.
+ * @param {{dryRun?: boolean}} [options] - `dryRun` defaults to the bulk-reconcile rollout flag.
  * Issues no PATCH when the group's current members, read just before, are
  * provably identical to `memberPks` (plus preserved ignored members): the
  * result then has `unchanged: true`.
@@ -472,8 +473,12 @@ async function readErrorBody(response) {
  * @returns {Promise<{ patched: boolean, unchanged: boolean, dryRun: boolean, memberCount: number }>}
  * @throws {AuthentikApiError} on a non-2xx / network failure (classified).
  */
-async function replaceGroupMembers(groupUuid, memberPks, logContext = {}) {
-  const dryRun = isBulkGroupReconcileDryRun();
+async function replaceGroupMembers(
+  groupUuid,
+  memberPks,
+  logContext = {},
+  { dryRun = isBulkGroupReconcileDryRun() } = {}
+) {
 
   // Read the group's current members once. It serves two purposes:
   //   1. ignored-prefix preservation (below);

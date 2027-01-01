@@ -239,6 +239,16 @@ module.exports = {
     }
   },
 
+  // Overseas deployments: make one deployment's Authentik group match who it covers.
+  sync_deployment_group: {
+    requiredFields: {
+      deployment_id: 'number'
+    },
+    optionalFields: {
+      refresh_description: 'boolean'
+    }
+  },
+
   sync_existing_global_channels: {
     requiredFields: {
       synced_by: 'number'
