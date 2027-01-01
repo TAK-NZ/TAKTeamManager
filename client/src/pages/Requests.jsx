@@ -714,7 +714,7 @@ export default function Requests({ user }) {
             </h3>
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Reason for denial
+                Reason for denial (not sent to the requester)
               </label>
               <textarea
                 className="input w-full"

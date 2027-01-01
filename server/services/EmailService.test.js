@@ -518,12 +518,12 @@ describe('EmailService', () => {
   });
 
   describe('sendDenialEmail', () => {
-    it('sends the access_request_denied template with the denial reason', async () => {
+    it('never sends a denial reason, even from a template that still asks for it', async () => {
       pool.query.mockResolvedValue({
         rows: [
           {
             subject_template: 'Denied',
-            body_template: 'Hi {{first_name}}, denied for {{team_path}}: {{denial_reason}}'
+            body_template: 'Hi {{first_name}}, denied for {{team_path}}.\n\nReason: {{denial_reason}}'
           }
         ]
       });
@@ -531,7 +531,9 @@ describe('EmailService', () => {
       await service.sendDenialEmail('user@example.com', { teamPath: 'FENZ', firstName: 'Alice', denialReason: 'not eligible' });
 
       const sentArgs = mockSendMail.mock.calls[0][0];
-      expect(sentArgs.text).toBe('Hi Alice, denied for FENZ: not eligible');
+      expect(sentArgs.text).toBe('Hi Alice, denied for FENZ.');
+      expect(sentArgs.html).not.toContain('not eligible');
+      expect(sentArgs.html).not.toContain('denial_reason');
     });
   });
 

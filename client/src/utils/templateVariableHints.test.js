@@ -98,7 +98,7 @@ describe('templateVariableHints examples', () => {
       'first_name', 'team_path', 'callsign', 'username', 'login_url'
     ])
     expect(getVariableHints('access_request_denied')).toEqual([
-      'first_name', 'team_path', 'denial_reason'
+      'first_name', 'team_path'
     ])
     expect(getVariableHints('admin_notification_digest')).toEqual([
       'pending_count', 'request_list'
