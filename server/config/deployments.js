@@ -23,7 +23,23 @@ const DEPLOYMENT_CHANNEL_PREFIX = 'Overseas';
 /** How often the worker re-checks every deployment group, to catch membership changes made elsewhere. */
 const DEPLOYMENT_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
+/**
+ * Days before a temporary deployment's end date on which the owner is reminded. No default in code: the value is in
+ * cdk.json, and with it unset or unusable nobody is reminded (deployments still end on their date).
+ */
+function getReminderDays(env = process.env) {
+  return String(env.DEPLOYMENT_REMINDER_DAYS || '')
+    .split(',')
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isInteger(value) && value > 0);
+}
+
+/** How often the worker looks for reminders and reviews that are due. */
+const DEPLOYMENT_NOTICE_INTERVAL_MS = 60 * 60 * 1000;
+
 module.exports = {
+  getReminderDays,
+  DEPLOYMENT_NOTICE_INTERVAL_MS,
   isDeploymentChannelsEnabled,
   STANDING_COUNTRY_CODES,
   EXCLUDED_COUNTRY_CODES,

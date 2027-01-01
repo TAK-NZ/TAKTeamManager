@@ -20,3 +20,23 @@ describe('deploymentRules naming', () => {
     for (const value of ['2027-02-30', '2027-2-1', 'soon', undefined]) expect(rules.isIsoDate(value)).toBe(false);
   });
 });
+
+describe('dueReminder', () => {
+  const days = [14, 3];
+
+  it('sends each reminder once, closest first', () => {
+    expect(rules.dueReminder(20, days, null)).toBeNull();
+    expect(rules.dueReminder(14, days, null)).toBe(14);
+    expect(rules.dueReminder(10, days, 14)).toBeNull();
+    expect(rules.dueReminder(3, days, 14)).toBe(3);
+    expect(rules.dueReminder(0, days, 3)).toBeNull();
+  });
+
+  it('sends only one to a deployment created inside both thresholds', () => {
+    expect(rules.dueReminder(2, days, null)).toBe(3);
+  });
+
+  it('counts whole days across a daylight saving change', () => {
+    expect(rules.daysBetween('2027-09-25', '2027-09-28')).toBe(3);
+  });
+});

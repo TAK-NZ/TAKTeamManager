@@ -2,12 +2,18 @@
  * The Sync_Worker's periodic work for overseas deployments.
  *
  * Every tick re-checks every deployment group against the database. Membership can change in many places (a transfer,
- * a team moving, a suspension, a deleted team) and this covers all of them; an unchanged group is not written.
+ * a team moving, a suspension, a deleted team) and this covers all of them; an unchanged group is not written. Each
+ * tick also ends deployments whose date has passed, and once an hour it sends the reminders that are due.
  */
 const pool = require('../config/database');
 const logger = require('../config/logger').createLogger('DeploymentJob');
 const { withJobLock, JOB_LOCK_KEYS } = require('../utils/jobLock');
-const { isDeploymentChannelsEnabled, DEPLOYMENT_SYNC_INTERVAL_MS } = require('../config/deployments');
+const {
+  isDeploymentChannelsEnabled,
+  DEPLOYMENT_SYNC_INTERVAL_MS,
+  DEPLOYMENT_NOTICE_INTERVAL_MS
+} = require('../config/deployments');
+const notices = require('./DeploymentNotices');
 const { syncDeploymentGroup } = require('./DeploymentGroupSync');
 
 class DeploymentJob {
@@ -15,6 +21,7 @@ class DeploymentJob {
     this.pool = dbPool;
     this.timer = null;
     this.running = false;
+    this.lastNoticeRun = 0;
   }
 
   start() {
@@ -47,7 +54,16 @@ class DeploymentJob {
   }
 
   async tick() {
+    await notices.endExpired({ db: this.pool });
     await this.syncGroups();
+    if (Date.now() - this.lastNoticeRun >= DEPLOYMENT_NOTICE_INTERVAL_MS) {
+      this.lastNoticeRun = Date.now();
+      await this.sendNotices();
+    }
+  }
+
+  async sendNotices() {
+    await notices.sendEndReminders({ db: this.pool });
   }
 
   /** One failing deployment must not stop the others. */

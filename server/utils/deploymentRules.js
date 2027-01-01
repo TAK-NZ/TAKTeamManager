@@ -65,7 +65,23 @@ function isIsoDate(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+/** Whole days from one `YYYY-MM-DD` to another. */
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+
+/**
+ * The reminder to send now, as its day threshold, or null. Only the closest one: a deployment created inside a
+ * threshold gets one email, not every earlier one too.
+ */
+function dueReminder(daysLeft, reminderDays, remindedDays) {
+  const reached = reminderDays.filter((days) => daysLeft <= days);
+  if (daysLeft < 0 || reached.length === 0) return null;
+  const threshold = Math.min(...reached);
+  return remindedDays === null || remindedDays === undefined || remindedDays > threshold ? threshold : null;
+}
+
 module.exports = {
+  daysBetween,
+  dueReminder,
   isStandingCountry,
   isSelectableCountry,
   selectableCountries,

@@ -30,6 +30,7 @@ const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup'
 const deployments = require('./DeploymentService');
 const { membersOfDeployment, coverageOfUser } = require('./deploymentCoverage');
 const joinRequests = require('./DeploymentRequestService');
+const notices = require('./DeploymentNotices');
 
 let setupPool;
 let nextPk = 100;
@@ -338,5 +339,46 @@ describe('the routes and their authorization', () => {
   it('says what is wrong with bad input', async () => {
     const res = await create('paula', { endsAt: '2001-01-01' });
     expect([res.status, res.body.error]).toEqual([400, 'The end date must be today or later']);
+  });
+});
+
+describe('end dates', () => {
+  const sentTo = (mailer) => mailer.sendEmail.mock.calls.map((call) => call[0]).sort();
+
+  it("reminds the owner's admins once per threshold, and again after the date moves", async () => {
+    const id = await createCanada({ endsAt: '2099-08-30' });
+    const mailer = { sendEmail: jest.fn().mockResolvedValue({}) };
+    const run = (today) => notices.sendEndReminders({ today, mailer, reminderDays: [14, 3] });
+
+    expect(await run('2099-08-01')).toBe(0);
+    expect(await run('2099-08-20')).toBe(1);
+    expect(await run('2099-08-21')).toBe(0);
+    expect(sentTo(mailer)).toEqual(['paula@example.org']);
+    expect(mailer.sendEmail.mock.calls[0][2]).toMatchObject({
+      deployment_name: 'Overseas - Canada', end_date: '30 August 2099'
+    });
+
+    await deployments.update(await actor('paula'), id, { endsAt: '2099-09-02' });
+    expect(await run('2099-08-21')).toBe(1);
+  });
+
+  it('tries again when nothing could be delivered', async () => {
+    await createCanada({ endsAt: '2099-08-30' });
+    const mailer = { sendEmail: jest.fn().mockRejectedValue(new Error('smtp down')) };
+    const run = () => notices.sendEndReminders({ today: '2099-08-28', mailer, reminderDays: [3] });
+    expect(await run()).toBe(0);
+    await run();
+    expect(mailer.sendEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the channel for the whole of its end date, then empties it', async () => {
+    const id = await createCanada({ endsAt: '2099-08-30' });
+    await deployments.addAddition(await actor('paula'), id, { organisationId: ids.Police, userId: ids.pat });
+
+    expect(await notices.endExpired({ today: '2099-08-30' })).toBe(0);
+    expect(await members(id)).toEqual(pks('pat'));
+    expect(await notices.endExpired({ today: '2099-08-31' })).toBe(1);
+    expect(await members(id)).toEqual([]);
+    expect(await notices.endExpired({ today: '2099-08-31' })).toBe(0);
   });
 });

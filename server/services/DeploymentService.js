@@ -372,7 +372,7 @@ async function create(actor, { countryCode, endsAt, description, listed = true, 
     const saved = await client.query(
       previous
         ? `UPDATE deployments SET description = $2, owner_team_id = $3, ends_at = $4, listed = $5, created_by = $6,
-             ended_at = NULL, created_at = now()
+             ended_at = NULL, created_at = now(), reminded_days = NULL
            WHERE country_code = $1 RETURNING id`
         : `INSERT INTO deployments (country_code, description, owner_team_id, ends_at, listed, created_by)
            VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
@@ -428,7 +428,9 @@ async function update(actor, id, { endsAt, description, listed, ownerTeamId }) {
       }
     }
     await client.query(
-      'UPDATE deployments SET ends_at = $2, description = $3, listed = $4, owner_team_id = $5 WHERE id = $1',
+      `UPDATE deployments SET ends_at = $2, description = $3, listed = $4, owner_team_id = $5,
+         reminded_days = CASE WHEN ends_at IS DISTINCT FROM $2::date THEN NULL ELSE reminded_days END
+       WHERE id = $1`,
       [
         id,
         endsAt === undefined ? deployment.ends_at : endsAt,
