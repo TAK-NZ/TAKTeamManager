@@ -104,6 +104,16 @@ describe('InactivityService.report', () => {
     expect(usernames(await InactivityService.report())).toEqual(['old-login']);
   });
 
+  it('does not let a recently made record hide old activity: the record date only stands in when there is nothing else', async () => {
+    await current();
+    await addAccount('old-login-new-record', { created: 10, login: 400 });
+    await addAccount('old-device-new-record', { created: 10, devices: [{ uid: 'ANDROID-3', seen: 400 }] });
+    await addAccount('never-used-old-record', { created: 400 });
+    await addAccount('never-used-new-record', { created: 10 });
+    expect(usernames(await InactivityService.report()))
+      .toEqual(['never-used-old-record', 'old-device-new-record', 'old-login-new-record']);
+  });
+
   it('counts an (ETL) certificate only when it is named after the person', async () => {
     await current();
     await addAccount('feed-owner', { login: 400, devices: [{ uid: 'Flood Gauges (ETL)', seen: 0, connected: true }] });

@@ -13,6 +13,11 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.17
+
+- :bug: The inactive-account list counts the day Team Manager made an account's record only when the account has no sign-in, device connection or unsuspension. Counting it always hid every account whose record was newer than the limit
+- :white_check_mark: A real-Postgres test with records newer than the activity
+
 ### v2026.12.16
 
 - :tada: Accounts with no recent activity can be reminded and then suspended. Activity is the latest of the last sign-in, the last TAK Server connection of the person's devices, and the day the account was created or unsuspended. Ordinary users have 365 days, team admins and Global Managers 183; reminders go out 60, 30 and 7 days before suspension, and team admins are told with the second. Off by default: `--context inactivitySuspensionEnabled=true`, or `app.inactivitySuspension.enabled` in `cdk.json`
