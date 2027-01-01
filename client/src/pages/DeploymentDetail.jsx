@@ -5,52 +5,9 @@ import { ArrowLeftIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { deploymentsAPI } from '../services/api'
 import FormattedDate, { DATE_PRECISION } from '../components/FormattedDate'
 import DeploymentRequests from '../components/DeploymentRequests'
-import { Badge, DataList, EndDate, Field, LinkButton, Modal, Section, TypeBadge, errorText, ownerName, todayIso } from '../components/DeploymentParts'
+import { Badge, Confirm, DataList, EndDate, Field, LinkButton, Modal, Picker, Section, TypeBadge, errorText, ownerName, todayIso } from '../components/DeploymentParts'
 
 const ADDITION_TYPES = { person: 'Person', team: 'Team (follows its members)', organisation: 'Whole organisation' }
-
-/** Pick one entry of a long list: type to filter, then press the entry. */
-function Picker({ title, items, onPick, onClose }) {
-  const [filter, setFilter] = useState('')
-  const needle = filter.trim().toLowerCase()
-  const matches = items.filter((item) => `${item.name} ${item.username || ''}`.toLowerCase().includes(needle))
-  return (
-    <Modal title={title} onClose={onClose} footer={<button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>}>
-      <Field id="picker-filter" label="Search">
-        <input id="picker-filter" className="input" value={filter} onChange={(event) => setFilter(event.target.value)} />
-      </Field>
-      <ul className="max-h-72 overflow-y-auto divide-y divide-gray-200 dark:divide-gray-700">
-        {matches.slice(0, 50).map((item) => (
-          <li key={item.id}>
-            <button type="button" className="w-full text-left px-2 py-3 text-sm text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700" onClick={() => onPick(item)}>
-              {item.name}
-              {item.username && <span className="block text-xs text-gray-500 dark:text-gray-400">{item.username}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {matches.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">Nothing matches.</p>}
-      {matches.length > 50 && <p className="text-xs text-gray-500 dark:text-gray-400">Showing 50 of {matches.length}. Type to narrow the list.</p>}
-    </Modal>
-  )
-}
-
-function Confirm({ title, children, confirmLabel, onConfirm, onClose }) {
-  return (
-    <Modal
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn-danger" onClick={onConfirm}>{confirmLabel}</button>
-        </>
-      }
-    >
-      <p className="text-sm text-gray-700 dark:text-gray-300">{children}</p>
-    </Modal>
-  )
-}
 
 function EditDialog({ deployment, organisations, onSave, onClose }) {
   const [form, setForm] = useState({

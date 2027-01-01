@@ -25,7 +25,11 @@ export const TEMPLATE_VARIABLE_HINTS = {
   signup_already_active: ['first_name', 'username'],
   team_transfer_completed: ['first_name', 'team_path', 'callsign', 'username'],
   cert_expiry_self_digest: ['first_name', 'device_list', 'revoke_hint_url'],
-  cert_expiry_team_digest: ['first_name', 'team_sections', 'revoke_hint_url']
+  cert_expiry_team_digest: ['first_name', 'team_sections', 'revoke_hint_url'],
+  joint_channel_invited: ['first_name', 'organisation_name', 'channel_name', 'partner_names', 'end_date', 'channel_url'],
+  joint_channel_approval_request: ['first_name', 'inviting_name', 'organisation_name', 'channel_name', 'tasks_url'],
+  joint_channel_invitation_declined: ['first_name', 'declining_name', 'organisation_name', 'channel_name', 'channel_url'],
+  joint_channel_end_reminder: ['first_name', 'channel_name', 'end_date', 'channel_url']
 }
 
 /**

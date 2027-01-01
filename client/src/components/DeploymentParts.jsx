@@ -1,4 +1,5 @@
-/** Pieces shared by the two Deployments pages. */
+/** Pieces shared by the Deployments and Joint Channels pages. */
+import { useState } from 'react'
 import { XMarkIcon } from '@heroicons/react/24/outline'
 import FormattedDate, { DATE_PRECISION } from './FormattedDate'
 import { zonedDayNumber } from '../utils/dateFormat'
@@ -156,6 +157,49 @@ export function Field({ id, label, hint, children }) {
       {children}
       {hint && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hint}</p>}
     </div>
+  )
+}
+
+/** Pick one entry of a long list: type to filter, then press the entry. */
+export function Picker({ title, items, onPick, onClose }) {
+  const [filter, setFilter] = useState('')
+  const needle = filter.trim().toLowerCase()
+  const matches = items.filter((item) => `${item.name} ${item.username || ''}`.toLowerCase().includes(needle))
+  return (
+    <Modal title={title} onClose={onClose} footer={<button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>}>
+      <Field id="picker-filter" label="Search">
+        <input id="picker-filter" className="input" value={filter} onChange={(event) => setFilter(event.target.value)} />
+      </Field>
+      <ul className="max-h-72 overflow-y-auto divide-y divide-gray-200 dark:divide-gray-700">
+        {matches.slice(0, 50).map((item) => (
+          <li key={item.id}>
+            <button type="button" className="w-full text-left px-2 py-3 text-sm text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700" onClick={() => onPick(item)}>
+              {item.name}
+              {item.username && <span className="block text-xs text-gray-500 dark:text-gray-400">{item.username}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {matches.length === 0 && <p className="text-sm text-gray-500 dark:text-gray-400">Nothing matches.</p>}
+      {matches.length > 50 && <p className="text-xs text-gray-500 dark:text-gray-400">Showing 50 of {matches.length}. Type to narrow the list.</p>}
+    </Modal>
+  )
+}
+
+export function Confirm({ title, children, confirmLabel, onConfirm, onClose }) {
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-danger" onClick={onConfirm}>{confirmLabel}</button>
+        </>
+      }
+    >
+      <p className="text-sm text-gray-700 dark:text-gray-300">{children}</p>
+    </Modal>
   )
 }
 

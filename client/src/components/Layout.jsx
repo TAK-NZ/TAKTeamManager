@@ -16,15 +16,17 @@ import {
   MoonIcon,
   QrCodeIcon,
   GlobeAsiaAustraliaIcon,
+  LinkIcon,
   ArrowDownTrayIcon,
   UserCircleIcon,
   BellIcon
 } from '@heroicons/react/24/outline'
-import { authAPI, requestsAPI, adminAPI, versionAPI, deviceManagementAPI, deploymentsAPI } from '../services/api'
+import { authAPI, requestsAPI, adminAPI, versionAPI, deviceManagementAPI, deploymentsAPI, jointChannelsAPI } from '../services/api'
 import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
 import { useDeviceManagementEnabled } from './UserDevicesModal'
 import { useTheme } from '../contexts/ThemeContext'
 import { useDeploymentsNav } from './useDeploymentsNav'
+import { useJointChannelsNav } from './useJointChannelsNav'
 
 // `deviceMgmtEnabled` is the runtime DEVICE_MGMT_ENABLED probe result (see
 // useDeviceManagementEnabled in UserDevicesModal.jsx): true only once the
@@ -36,7 +38,7 @@ import { useDeploymentsNav } from './useDeploymentsNav'
 // and appear once the probe returns 200 -- acceptable for an optional
 // affordance, and the same fail-closed stance the device-action buttons on
 // the Users/Team pages already take.
-const getNavigation = (user, deviceMgmtEnabled, deploymentsVisible) => {
+const getNavigation = (user, deviceMgmtEnabled, deploymentsVisible, jointChannelsVisible) => {
   const baseNavigation = [
     { name: 'Dashboard', href: '/dashboard', icon: HomeIcon },
     // Downloads comes before Enrollment: the workflow only runs in one
@@ -78,6 +80,11 @@ const getNavigation = (user, deviceMgmtEnabled, deploymentsVisible) => {
   // Overseas deployments: the server decides (feature on, and something for this person to see or do).
   if (deploymentsVisible) {
     baseNavigation.push({ name: 'Deployments', href: '/deployments', icon: GlobeAsiaAustraliaIcon })
+  }
+
+  // Joint channels, likewise.
+  if (jointChannelsVisible) {
+    baseNavigation.push({ name: 'Joint Channels', href: '/joint-channels', icon: LinkIcon })
   }
   baseNavigation.push({ name: 'Tasks', href: '/tasks', icon: ClipboardDocumentListIcon })
 
@@ -163,7 +170,8 @@ export default function Layout({ children, user }) {
   // deployment shows neither a dead menu item nor a broken page.
   const deviceMgmtEnabled = useDeviceManagementEnabled()
   const deploymentsVisible = useDeploymentsNav()
-  const navigation = getNavigation(user, deviceMgmtEnabled, deploymentsVisible)
+  const jointChannelsVisible = useJointChannelsNav()
+  const navigation = getNavigation(user, deviceMgmtEnabled, deploymentsVisible, jointChannelsVisible)
   const { theme, toggleTheme } = useTheme()
 
   // The count shown on the "Tasks" nav badge and the mobile notification
@@ -233,8 +241,12 @@ export default function Layout({ children, user }) {
       // Requests to join a deployment (a 404 while that feature is off reads as zero). Settled together with the
       // others: awaiting it on its own would leave their rejections unhandled meanwhile.
       const deploymentRequests = isManager ? (async () => deploymentsAPI.requests())() : Promise.resolve(null)
-      const [[myDevicesResult, callsignStatusResult, accessRequestsResult, orgInterestResult], [deploymentResult]] =
-        await Promise.all([Promise.allSettled(promises), Promise.allSettled([deploymentRequests])]);
+      // Joint channel approvals, likewise.
+      const jointApprovals = isManager ? (async () => jointChannelsAPI.approvals())() : Promise.resolve(null)
+      const [[myDevicesResult, callsignStatusResult, accessRequestsResult, orgInterestResult], [deploymentResult, jointResult]] =
+        await Promise.all([Promise.allSettled(promises), Promise.allSettled([deploymentRequests, jointApprovals])]);
+      const jointApprovalCount =
+        jointResult.status === 'fulfilled' ? jointResult.value?.data?.approvals?.length || 0 : 0
       const deploymentRequestCount =
         deploymentResult.status === 'fulfilled' ? deploymentResult.value?.data?.requests?.length || 0 : 0
 
@@ -256,7 +268,8 @@ export default function Layout({ children, user }) {
           : 0
 
       setOutstandingTaskCount(
-        ownRenewalCount + callsignMismatchCount + accessRequestsCount + orgInterestCount + deploymentRequestCount
+        ownRenewalCount + callsignMismatchCount + accessRequestsCount + orgInterestCount + deploymentRequestCount +
+          jointApprovalCount
       )
     }
 
