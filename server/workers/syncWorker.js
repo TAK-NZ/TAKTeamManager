@@ -149,6 +149,9 @@ const InactivityJob = require('../services/InactivityJob');
 // safe to start unconditionally here.
 const OwnedGroupSweepJob = require('../services/OwnedGroupSweepJob');
 const DeploymentJob = require('../services/DeploymentJob');
+const TakGroupRefreshJob = require('../services/TakGroupRefreshJob');
+const takGroupRefreshQueue = require('../services/TakGroupRefreshQueue');
+const { getTakGroupRefreshDelaySeconds } = require('../config/takGroupRefresh');
 const { syncDeploymentGroup } = require('../services/DeploymentGroupSync');
 const { coverageOfUser } = require('../services/deploymentCoverage');
 const { isDeploymentChannelsEnabled } = require('../config/deployments');
@@ -602,6 +605,12 @@ class SyncWorker {
     this.callsignPoller = new CallsignPoller({
       takServerService: this.takServerService
     });
+
+    // Asks TAK Server to re-read the groups of people whose membership changed. Started unconditionally like the jobs
+    // above it; its own start() does nothing unless the delay is set and device management is on.
+    this.takGroupRefreshJob = new TakGroupRefreshJob({
+      takServerService: this.takServerService
+    });
   }
 
   /**
@@ -686,6 +695,7 @@ class SyncWorker {
       // pollers by at most this long and never blocks the operation loop below indefinitely.
       await this.waitForFirstCredentialLoad(this.adminCredentialRefreshJob.start());
       this.subscriptionPoller.start();
+      this.takGroupRefreshJob.start();
       this.deviceSync.start();
       // Callsign-mismatch detection: the fast live-callsign poll. Started
       // alongside the history poller and device sync, behind the same gate.
@@ -821,6 +831,7 @@ class SyncWorker {
     // other scheduled jobs.
     this.ownedGroupSweepJob.stop();
     this.deploymentJob.stop();
+    this.takGroupRefreshJob.stop();
 
     // cert-expiry-notifications Requirement 5 (task 6.2): stopped
     // UNCONDITIONALLY -- i.e. without re-checking either flag -- mirroring
@@ -1617,6 +1628,8 @@ class SyncWorker {
       const classification = classifyFailure(response.status);
       throw new AuthentikApiError(`Failed to add user to group: ${response.statusText}`, classification);
     }
+
+    await takGroupRefreshQueue.queueUsernames([user.username], { db: this.pool });
   }
 
   async removeUserFromGroup(payload) {
@@ -1637,6 +1650,8 @@ class SyncWorker {
       const classification = classifyFailure(response.status);
       throw new AuthentikApiError(`Failed to remove user from group: ${response.statusText}`, classification);
     }
+
+    await takGroupRefreshQueue.queueUsernames([user.username], { db: this.pool });
   }
 
   async createGroup(payload) {
@@ -2396,17 +2411,21 @@ class SyncWorker {
         
         // Delete groups and service account
         if (read_group_id) {
+          const members = await this.readMembersForRefresh(read_group_id);
           await fetchWithTimeout(`${process.env.AUTHENTIK_URL}/api/v3/core/groups/${read_group_id}/`, {
             method: 'DELETE',
             headers: { 'Authorization': `Bearer ${process.env.AUTHENTIK_API_TOKEN}` }
           });
+          await takGroupRefreshQueue.queueUsernames(members, { db: this.pool });
         }
         
         if (write_group_id) {
+          const members = await this.readMembersForRefresh(write_group_id);
           await fetchWithTimeout(`${process.env.AUTHENTIK_URL}/api/v3/core/groups/${write_group_id}/`, {
             method: 'DELETE',
             headers: { 'Authorization': `Bearer ${process.env.AUTHENTIK_API_TOKEN}` }
           });
+          await takGroupRefreshQueue.queueUsernames(members, { db: this.pool });
         }
         
         if (service_account_id) {
@@ -2427,10 +2446,12 @@ class SyncWorker {
         const { group_id } = channelResult.rows[0];
         
         if (group_id) {
+          const members = await this.readMembersForRefresh(group_id);
           await fetchWithTimeout(`${process.env.AUTHENTIK_URL}/api/v3/core/groups/${group_id}/`, {
             method: 'DELETE',
             headers: { 'Authorization': `Bearer ${process.env.AUTHENTIK_API_TOKEN}` }
           });
+          await takGroupRefreshQueue.queueUsernames(members, { db: this.pool });
         }
       }
     }
@@ -2477,6 +2498,21 @@ class SyncWorker {
   }
 
   /**
+   * The usernames on a group that is about to be deleted, for the TAK Server group refresh. Empty, without a request,
+   * while the refresh is off, and empty if they cannot be read: the delete goes ahead either way.
+   */
+  async readMembersForRefresh(groupId) {
+    if (getTakGroupRefreshDelaySeconds() === null) return [];
+    try {
+      const members = await ownedGroupReconciler.fetchGroupMemberUsernames(groupId);
+      return members.map((member) => member.username);
+    } catch (error) {
+      logger.warn({ err: error, groupId }, 'Could not read group members before deleting; no TAK group refresh for them');
+      return [];
+    }
+  }
+
+  /**
    * Requirement 17.3/17.4 (task 36.3): the Sync_Worker-side cleanup for a
    * team channel whose local `channels` row (and `channel_memberships`
    * rows) have already been deleted by `Team.delete`'s transaction. This
@@ -2510,6 +2546,7 @@ class SyncWorker {
     ].filter((groupId) => groupId != null);
 
     for (const groupId of groupIds) {
+      const members = await this.readMembersForRefresh(groupId);
       const response = await fetchWithTimeout(`${process.env.AUTHENTIK_URL}/api/v3/core/groups/${groupId}/`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${process.env.AUTHENTIK_API_TOKEN}` }
@@ -2530,6 +2567,8 @@ class SyncWorker {
           classification
         );
       }
+
+      await takGroupRefreshQueue.queueUsernames(members, { db: this.pool });
     }
   }
 

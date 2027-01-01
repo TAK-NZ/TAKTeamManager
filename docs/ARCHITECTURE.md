@@ -108,6 +108,14 @@ Every Authentik group-membership write is enqueued as a `sync_operations` row ra
 
 **Operation types** (`server/workers/operationSchemas.js`, dispatched from a switch in `syncWorker.js`): `add_user_to_group`, `remove_user_from_group`, `create_group`, `bulk_add_user_to_team`, `create_bch_channel_groups`, `create_region_channel_group`, `update_bch_channel_group`, `update_region_channel_group`, `delete_global_channel`, `assign_user_to_global_channels`, `deactivate_global_channel`, `sync_existing_global_channels`, `resync_org_channel_tier_access`, `cleanup_orphaned_authentik_user`, `remove_team_channel_group`, `update_channel_group`, `revoke_tak_certificates` (accepts a device-scoped `client_uid`, a user-scoped `tak_usernames` array, or an exact `cert_ids` array — mutually exclusive, never more than one or none), `create_cloudtak_group`/`update_cloudtak_group`/`delete_cloudtak_group`. Every operation type has a corresponding schema entry; a completeness test fails if one is added without the other, so an unregistered type fails validation at dequeue rather than silently mis-processing.
 
+### TAK group refresh
+
+A connected TAK client keeps its channels until TAK Server reads its LDAP groups again, which it does every `updateinterval` (about 17 minutes in the TAK.NZ stacks). With device management on and `TAK_GROUP_REFRESH_DELAY_SECONDS` set, the Sync_Worker asks TAK Server to do it sooner (`POST /Marti/api/groups/update`).
+
+The request waits (360 seconds by default in cdk.json) because Authentik's LDAP outpost serves a cached directory for up to 5 minutes. A request sent with the change reads the old groups.
+
+Every membership write records the affected usernames in `tak_group_refresh_queue`: single adds and removes, full group replaces (only the people added or removed) and channel deletions. `TakGroupRefreshJob` sends the ones that are due, 50 per request, and retries for 20 minutes. It is best-effort and never fails the change itself. Renaming a channel does not queue anyone.
+
 ### Conflict Resolution
 
 - **TAK Team Manager's database wins** for every `tak_`-prefixed Authentik group.

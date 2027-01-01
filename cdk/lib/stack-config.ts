@@ -82,6 +82,12 @@ export interface ContextEnvironmentConfig {
      */
     cloudtakSessionsEnabled?: boolean;
     /**
+     * Seconds the sync worker waits after a membership change before asking TAK Server to re-read it, so connected
+     * clients get their new channels. Longer than the 5 minute refresh of Authentik's LDAP outpost. 0 switches it off.
+     * Required with device management on (`lib/utils/tak-group-refresh.ts`).
+     */
+    takGroupRefreshDelaySeconds?: number;
+    /**
      * Reminding, then suspending, accounts with no recent activity. `enabled` arms the reminder emails and the
      * suspension together; `--context inactivitySuspensionEnabled=true` switches it on for one deploy. The report of
      * who is due works either way. Every value is required (`lib/utils/inactivity.ts`).
