@@ -336,6 +336,21 @@ describe('the routes and their authorization', () => {
     expect(await joinRequests.listDecidable(await actor('gina', true))).toEqual([]);
   });
 
+  it("describes a deployment channel in the Dashboard's channel list", async () => {
+    await create('paula', { description: 'Wildfire support' });
+    const channels = express();
+    channels.use('/api/channels', require('../routes/channels'));
+    mockUser = { id: ids.pat, userId: ids.pat, groups: ['tak_Overseas - Canada'] };
+
+    const res = await request(channels).get('/api/channels/descriptions');
+
+    expect(res.body.channels).toEqual([{
+      name: 'tak_Overseas - Canada',
+      display_name: 'Overseas - Canada',
+      description: 'Wildfire support (Bi-directional location sharing)'
+    }]);
+  });
+
   it('says what is wrong with bad input', async () => {
     const res = await create('paula', { endsAt: '2001-01-01' });
     expect([res.status, res.body.error]).toEqual([400, 'The end date must be today or later']);
