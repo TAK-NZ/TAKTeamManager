@@ -17,6 +17,7 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 
 - :rocket: People who asked to join a deployment can leave it. Those their organisation added see why they cannot
 - :rocket: A request to join a deployment can be withdrawn while it is waiting
+- :pencil2: Update the licence notice in the README
 
 ### v2026.12.27
 
