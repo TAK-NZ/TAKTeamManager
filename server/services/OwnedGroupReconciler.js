@@ -426,10 +426,62 @@ async function preserveIgnoredMembers(groupUuid, desiredPks, logContext = {}, kn
 // ---------------------------------------------------------------------------
 const MAX_MISSING_PK_RETRIES = 5;
 const knownMissingUserPks = new Set();
+// One lookup per orphaned pk, shared by the groups written at the same time.
+const orphanLookups = new Map();
 
 /** Test hook: forget learned pks so tests are independent. */
 function resetKnownMissingUserPks() {
   knownMissingUserPks.clear();
+  orphanLookups.clear();
+}
+
+/** Ask Authentik whether a user exists, and remember a "no". Anything but a clear 404 leaves the pk in. */
+async function lookUpOrphan(pk) {
+  const response = await authentikRequest.run({ kind: 'read' }, () =>
+    fetchWithTimeout(`${AUTHENTIK_URL()}/api/v3/core/users/${pk}/`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${AUTHENTIK_TOKEN()}`, 'Content-Type': 'application/json' }
+    })
+  );
+  if (response.status === 404) knownMissingUserPks.add(pk);
+  else if (!response.ok) orphanLookups.delete(pk);
+}
+
+/**
+ * Before a write, find the accounts recorded as orphaned that Authentik no longer has. The retry below learns one such
+ * pk per refused write and gives up after a few, which is not enough for a group that holds everyone.
+ *
+ * Only people not already in the group are looked up. The record alone is not trusted: someone marked orphaned by
+ * mistake still exists in Authentik and is written as before. A failed lookup is left to the retry.
+ *
+ * @param {number[]} pks  the members about to be written.
+ * @param {Array<{pk: string}>|null} currentMembers
+ * @param {object} logContext
+ */
+async function findDeletedOrphans(pks, currentMembers, logContext) {
+  const present = new Set((currentMembers || []).map((m) => String(m.pk)));
+  const absent = pks.filter((pk) => !present.has(String(pk)) && !knownMissingUserPks.has(pk));
+  if (absent.length === 0) return;
+  try {
+    const result = await pool.query(
+      `SELECT authentik_user_id::text AS pk FROM users
+       WHERE account_status = 'orphaned' AND authentik_user_id::text = ANY($1::text[])`,
+      [absent.map(String)]
+    );
+    const asked = new Set(absent);
+    const orphans = (result?.rows || []).map((row) => Number(row.pk)).filter((id) => asked.has(id));
+    await Promise.all(orphans.map((id) => {
+      if (!orphanLookups.has(id)) {
+        orphanLookups.set(id, lookUpOrphan(id).catch((error) => {
+          orphanLookups.delete(id);
+          throw error;
+        }));
+      }
+      return orphanLookups.get(id);
+    }));
+  } catch (error) {
+    logger.warn({ ...logContext, err: error.message }, 'Could not check orphaned accounts before writing the group');
+  }
 }
 
 /**
@@ -529,6 +581,7 @@ async function replaceGroupMembers(
   // dry-run log reflects the set that WOULD be written.
   const preservedPks = await preserveIgnoredMembers(groupUuid, memberPks, logContext, currentMembers);
   let numericPks = preservedPks.map((pk) => Number(pk)).filter((n) => Number.isFinite(n));
+  if (!dryRun) await findDeletedOrphans(numericPks, currentMembers, logContext);
   if (knownMissingUserPks.size > 0) {
     const omitted = numericPks.filter((pk) => knownMissingUserPks.has(pk));
     if (omitted.length > 0) {

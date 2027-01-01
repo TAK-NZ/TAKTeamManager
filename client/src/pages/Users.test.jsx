@@ -141,10 +141,11 @@ describe('Users Last Login cell renders through FormattedDate (task 6.7)', () =>
     })
   }
 
-  /** The Last Login cell -- the fourth of the row's five cells. The Status
-      column was removed (its signal is now an inline badge by the name), so the
-      order is User | Callsign | Unit | Last Login | Actions. */
-  const lastLoginCell = () => container.querySelectorAll('tbody tr td')[3]
+  /** The Last Login cell -- the third of the row's four cells. The Status
+      column was removed (its signal is now an inline badge by the name) and the
+      unit is shown in the User cell, so the order is
+      User | Callsign | Last Login | Actions. */
+  const lastLoginCell = () => container.querySelectorAll('tbody tr td')[2]
   const hostOf = () => lastLoginCell().querySelector('span[tabindex="0"]')
 
   const tooltipOf = () => {
@@ -157,10 +158,10 @@ describe('Users Last Login cell renders through FormattedDate (task 6.7)', () =>
     await mountWith([userRow()])
 
     // With device management unreachable (this block's beforeEach), the cell
-    // shows only the Acct line: an "Acct: " label plus the last_login rendered
+    // shows only the Acct line: an "Acct" label plus the last_login rendered
     // at DATE_TIME precision (a calendar day AND a time of day), no longer the
     // bare date-only string it used to be.
-    expect(lastLoginCell().textContent).toContain('Acct:')
+    expect(lastLoginCell().textContent).toContain('Acct')
     expect(lastLoginCell().textContent).toContain('2026-03-12')
     // A time-of-day component is present (HH:MM), distinguishing DATE_TIME from
     // the old date-only render.
@@ -213,12 +214,12 @@ describe('Users Last Login cell renders through FormattedDate (task 6.7)', () =>
   // Decision 13, still pinned. The absent case takes the Acct ternary's false
   // branch and renders 'Never'; the present-but-unparseable case takes the
   // TRUTHY branch and renders the helper's default '' (so the cell shows just
-  // the 'Acct: ' label). Both carry no disclosure host at all (Criterion 2.7).
-  // The cell now carries an 'Acct: ' label prefix, so the expected string is
+  // the 'Acct' label). Both carry no disclosure host at all (Criterion 2.7).
+  // The cell now carries an 'Acct' label above the value, so the expected string is
   // matched with toContain rather than exact equality.
   it.each([
-    ['an absent last_login (the ternary\'s own branch)', null, 'Acct: Never'],
-    ['a present-but-unparseable last_login', 'not-a-date', 'Acct:']
+    ['an absent last_login (the ternary\'s own branch)', null, 'AcctNever'],
+    ['a present-but-unparseable last_login', 'not-a-date', 'Acct']
   ])('renders %s with no disclosure host', async (_name, lastLogin, expected) => {
     await mountWith([userRow({ last_login: lastLogin })])
 
@@ -228,9 +229,9 @@ describe('Users Last Login cell renders through FormattedDate (task 6.7)', () =>
   })
 })
 
-// The last-activity cell shows two labelled timestamps: "TAK:" (the most
+// The last-activity cell shows two labelled timestamps: "TAK" (the most
 // recent time any of the user's TAK devices was seen connecting to TAK Server,
-// device_last_seen_at) FIRST, then "Acct:" (the Authentik last-login). The TAK
+// device_last_seen_at) FIRST, then "Acct" (the Authentik last-login). The TAK
 // line is gated on device management being reachable (the `probeEnabled`
 // reachability probe -> `useDeviceManagementEnabled`), the same gate every
 // other device affordance on this page uses; when the feature is off only the
@@ -275,18 +276,18 @@ describe('Users last-activity cell (TAK device last-seen + Acct last-login)', ()
     })
   }
 
-  const lastLoginCell = () => container.querySelectorAll('tbody tr td')[3]
+  const lastLoginCell = () => container.querySelectorAll('tbody tr td')[2]
 
   it('shows no TAK line when device management is not reachable, leaving only the Acct line', async () => {
     deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: false })
     await mountWith([userRow({ device_last_seen_at: '2026-03-10T09:15:00.000Z' })])
 
-    // No "TAK:" label anywhere, and the device value must not leak in when the
+    // No "TAK" label anywhere, and the device value must not leak in when the
     // feature is off, even if the API happened to include it on the row. Only
     // the Acct (last_login) line remains.
-    expect(lastLoginCell().textContent).not.toContain('TAK:')
+    expect(lastLoginCell().textContent).not.toContain('TAK')
     expect(container.textContent).not.toContain('2026-03-10')
-    expect(lastLoginCell().textContent).toContain('Acct:')
+    expect(lastLoginCell().textContent).toContain('Acct')
     expect(lastLoginCell().textContent).toContain('2026-03-12')
   })
 
@@ -295,13 +296,13 @@ describe('Users last-activity cell (TAK device last-seen + Acct last-login)', ()
     await mountWith([userRow({ device_last_seen_at: '2026-03-10T09:15:00.000Z' })])
 
     const text = lastLoginCell().textContent
-    expect(text).toContain('TAK:')
-    expect(text).toContain('Acct:')
+    expect(text).toContain('TAK')
+    expect(text).toContain('Acct')
     // Both rendered at DATE_TIME precision in the installed UTC zone.
     expect(text).toContain('2026-03-10') // TAK (device last-seen)
     expect(text).toContain('2026-03-12') // Acct (last_login)
     // TAK is rendered before Acct.
-    expect(text.indexOf('TAK:')).toBeLessThan(text.indexOf('Acct:'))
+    expect(text.indexOf('TAK')).toBeLessThan(text.indexOf('Acct'))
     // The raw ISO value never reaches the page.
     expect(container.textContent).not.toContain('2026-03-10T09:15:00.000Z')
   })
@@ -310,7 +311,7 @@ describe('Users last-activity cell (TAK device last-seen + Acct last-login)', ()
     deviceManagementAPI.probeEnabled.mockResolvedValue({ enabled: true })
     await mountWith([userRow({ device_last_seen_at: null })])
 
-    expect(lastLoginCell().textContent).toContain('TAK:')
+    expect(lastLoginCell().textContent).toContain('TAK')
     expect(lastLoginCell().textContent).toContain('never seen')
   })
 })
@@ -529,7 +530,7 @@ describe('Users TAK last-seen sort (device management reachable) -- server-side'
 // sources rows from a live Authentik fetch, so there is no `avatar` URL to
 // render, and the old `<img src={undefined}>` showed as a broken image), and a
 // Callsign column (`tak_callsign`, already returned by the API) was added. The
-// column order is now User | Callsign | Unit | Status | Last Login | Actions.
+// column order is now User | Callsign | Last Login | Actions, with the unit in the User cell.
 describe('Users column layout (no avatar, Callsign column)', () => {
   let container
   let root
@@ -581,14 +582,27 @@ describe('Users column layout (no avatar, Callsign column)', () => {
 
     const headers = Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent.trim())
     expect(headers).toContain('Callsign')
-    // The Status column was removed, so the order is
-    // User(0) | Callsign(1) | Unit(2) | Last activity/TAK+Acct(3) | Actions(4).
+    // The Status and Unit columns were removed, so the order is
+    // User(0) | Callsign(1) | Last activity/TAK+Acct(2) | Actions(3).
     expect(headers).not.toContain('Status')
     const cells = container.querySelectorAll('tbody tr td')
-    expect(cells).toHaveLength(5)
+    expect(cells).toHaveLength(4)
     expect(cells[1].textContent).toContain('ALPHA-1')
   })
 
+  it('shows the unit under the name in the User cell, with no Unit column to widen the table', async () => {
+    await mountWith([userRow({ team_name: 'Ministry for Cities, Environment, Regions and Transport' })])
+    const headers = Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent.trim())
+    expect(headers).not.toContain('Unit')
+    const userCell = container.querySelector('tbody tr td')
+    expect(userCell.textContent).toContain('Ministry for Cities, Environment, Regions and Transport')
+    // Long names must be able to wrap
+    expect(userCell.className).not.toContain('whitespace-nowrap')
+  })
+  it('says so under the name for a user with no unit', async () => {
+    await mountWith([userRow({ team_id: null, team_name: null })])
+    expect(container.querySelector('tbody tr td').textContent).toContain('Not assigned to a unit')
+  })
   it('renders the literal "None" as the Callsign value for a user with no tak_callsign', async () => {
     await mountWith([userRow({ tak_callsign: null })])
     const cells = container.querySelectorAll('tbody tr td')

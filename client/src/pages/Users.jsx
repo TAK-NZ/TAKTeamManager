@@ -788,18 +788,15 @@ export default function Users({ user }) {
                 <tr>
                   <th
                     onClick={() => handleSort('name')}
-                    className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600"
+                    className="px-3 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-600"
                   >
                     <div className="flex items-center space-x-1">
                       <span>User</span>
                       {getSortIcon('name')}
                     </div>
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                     Callsign
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                    Unit
                   </th>
                   {/* The dedicated Status column was removed to reclaim width
                       for a large directory. The status signal is now an inline
@@ -820,7 +817,7 @@ export default function Users({ user }) {
                       cell's own feature-off fallback. Each target is a real
                       <button> (keyboard-operable, unlike the old clickable
                       <th>), styled to read as a small header label. */}
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  <th className="px-3 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                     <div className="flex flex-col items-start space-y-1">
                       {devicesEnabled && (
                         <button
@@ -844,7 +841,7 @@ export default function Users({ user }) {
                       </button>
                     </div>
                   </th>
-                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  <th className="px-3 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                     Actions
                   </th>
                 </tr>
@@ -854,7 +851,7 @@ export default function Users({ user }) {
                   editingUserId === targetUser.pk ? (
                     <MemberEditRow
                       key={targetUser.pk}
-                      colSpan={5}
+                      colSpan={4}
                       form={memberEditForm}
                       setForm={setMemberEditForm}
                       takRoleValues={takRoleValues}
@@ -865,7 +862,7 @@ export default function Users({ user }) {
                     />
                   ) : (
                   <tr key={targetUser.pk}>
-                    <td className="px-6 py-4 whitespace-nowrap">
+                    <td className="px-3 py-4">
                       {/* Avatar removed: GET /api/users no longer sources rows
                           from a live Authentik fetch, so it does not return an
                           `avatar` URL, and the old `<img src={undefined}>`
@@ -907,7 +904,10 @@ export default function Users({ user }) {
                               </span>
                             )}
                           </div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400">{targetUser.email}</div>
+                          <div className="text-sm text-gray-500 dark:text-gray-400 break-all">{targetUser.email}</div>
+                          {/* The unit sits here and not in a column of its own: names such as a
+                              ministry's full title pushed the table off the side of the page. */}
+                          <div className="text-sm text-gray-700 dark:text-gray-300">{targetUser.team_name || 'Not assigned to a unit'}</div>
                       </div>
                     </td>
                     {/* Callsign (`tak_callsign`, already returned by GET
@@ -925,14 +925,11 @@ export default function Users({ user }) {
                         warning) -- more than one live cert per user is ordinary;
                         `live_certificate_count` is GET /api/users' own field
                         from the same batched query and is never null. */}
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
+                    <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
                       <div>{targetUser.tak_callsign || 'None'}</div>
                       <div className="text-xs text-gray-500 dark:text-gray-400">
                         TAK device certificates: {targetUser.live_certificate_count ?? 0}
                       </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
-                      {targetUser.team_name || 'Not assigned to a unit'}
                     </td>
                     {/* Status column removed -- the status signal is the inline
                         text badge beside the name (above). */}
@@ -962,10 +959,10 @@ export default function Users({ user }) {
                         Both use DATE_TIME. When the feature is off only Acct
                         is rendered, matching the header's own feature-off
                         fallback to an Acct-only sort. */}
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
+                    <td className="px-3 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
                       {devicesEnabled && (
                         <div>
-                          <span className="text-gray-400 dark:text-gray-500">TAK: </span>
+                          <span className="block text-xs text-gray-400 dark:text-gray-500">TAK</span>
                           <FormattedDate
                             value={targetUser.device_last_seen_at}
                             fallback={NEVER_SEEN_LABEL}
@@ -975,7 +972,7 @@ export default function Users({ user }) {
                         </div>
                       )}
                       <div>
-                        <span className="text-gray-400 dark:text-gray-500">Acct: </span>
+                        <span className="block text-xs text-gray-400 dark:text-gray-500">Acct</span>
                         {targetUser.last_login ? (
                           <FormattedDate
                             value={targetUser.last_login}
@@ -988,7 +985,7 @@ export default function Users({ user }) {
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                    <td className="px-3 py-4 whitespace-nowrap text-right text-sm font-medium">
                       {/* Users-page-action-parity: the SAME Edit/Resend
                           welcome/Transfer/View devices/Delete action group
                           `TeamDetail.jsx`'s Member_List rows use, via the
