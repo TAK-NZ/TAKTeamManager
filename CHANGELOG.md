@@ -13,6 +13,9 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.25
+- :bug: Groups that hold many people no longer fail to update after a restart: accounts recorded as orphaned that Authentik no longer has are left out of the write, instead of being refused one at a time until the update is abandoned.
+
 ### Unreleased
 - :rocket: The Users page shows each person's unit under their name instead of in its own column, so a long unit name no longer pushes the table off the side of the page
 - :rocket: **Demo reads the TAK Server admin certificate with the per-stack keystore passphrase.** The Demo deployment no longer sets `takLegacyKeystorePass=true`. Deploy it only after the Demo TAK Server has its new PKI (TAK-NZ/tak-infra#224).
