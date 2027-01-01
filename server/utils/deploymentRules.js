@@ -61,15 +61,15 @@ const nextOwner = (remaining, standing) =>
   (standing ? null : remaining.find((organisation) => !organisation.country_code)?.team_id) ?? null;
 
 /**
- * Whether a person may leave a deployment themselves: only when their own approved request is the sole thing covering
- * them. Otherwise their organisation put them on it, and `stayReason` says how: 'team', 'organisation' or 'added'.
- * `covering` is the person's rows from `coverageOfUser` for one deployment.
+ * Whether a person may leave a deployment themselves: only when their own decision is the sole thing covering them,
+ * an approved request to join or adding themselves by name. Otherwise someone else put them on it, and `stayReason`
+ * says how: 'team', 'organisation' or 'added'. `covering` is the person's rows from `coverageOfUser` for one deployment.
  */
 function leaveState(covering) {
   const team = covering.find((c) => c.via_team_id !== null && c.via_team_id !== c.organisation_id);
   if (team) return { canLeave: false, stayReason: 'team', stayTeam: team.via_team_name };
   if (covering.some((c) => c.via_team_id !== null)) return { canLeave: false, stayReason: 'organisation' };
-  if (covering.length > 0 && covering.every((c) => c.requested)) return { canLeave: true };
+  if (covering.length > 0 && covering.every((c) => c.requested || c.self_added)) return { canLeave: true };
   return { canLeave: false, stayReason: 'added' };
 }
 

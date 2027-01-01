@@ -152,6 +152,18 @@ describe('Deployments', () => {
     expect(info.textContent).toContain('switch the channel off in your TAK app')
   })
 
+  it.each([
+    ['someone another person added', {}, 'An administrator added you, so only an administrator can take you off.'],
+    ['a Global Manager', { isGlobalManager: true, allDeployments: [], missingStanding: [] }, 'choose Manage under All deployments']
+  ])('tells %s why there is no Leave button', async (_who, viewer, expected) => {
+    deploymentsAPI.overview.mockResolvedValue({
+      data: { ...member, ...viewer, mine: [{ ...canada, canLeave: false, stayReason: 'added' }] }
+    })
+    await renderAt('/deployments')
+    expect(all('button').filter((b) => b.textContent.startsWith('Leave'))).toEqual([])
+    const info = container.querySelector('[aria-label="Why you cannot leave Overseas - Canada"]')
+    expect(info.textContent).toContain(expected)
+  })
   it('lets someone who asked to join leave, after confirming', async () => {
     deploymentsAPI.overview.mockResolvedValue({ data: { ...member, mine: [{ ...canada, canLeave: true }] } })
     deploymentsAPI.leave.mockResolvedValue({ data: {} })

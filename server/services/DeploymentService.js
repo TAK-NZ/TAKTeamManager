@@ -633,7 +633,7 @@ async function removeAddition(actor, id, additionId) {
   });
 }
 
-/** A person takes themselves off a deployment they asked to join. */
+/** A person takes themselves off a deployment they asked to join or added themselves to. */
 async function leave(actor, id) {
   return transaction(async (client) => {
     const deployment = await lockDeployment(id, client);
@@ -641,7 +641,7 @@ async function leave(actor, id) {
     const covering = (await coverageOfUser(actor.userId, client)).filter((c) => c.deployment_id === deployment.id);
     if (covering.length === 0) throw new DeploymentError(404, 'You are not on this deployment');
     if (!rules.leaveState(covering).canLeave) {
-      throw new DeploymentError(403, 'Your organisation put you on this deployment, so only its admins can take you off');
+      throw new DeploymentError(403, 'Someone else put you on this deployment, so only an administrator can take you off');
     }
     await client.query('DELETE FROM deployment_additions WHERE deployment_id = $1 AND user_id = $2', [id, actor.userId]);
     await enqueueSync(client, deployment.id, actor.userId);

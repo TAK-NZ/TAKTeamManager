@@ -49,3 +49,22 @@ describe('who takes over from a departed owner', () => {
     expect(rules.nextOwner(remaining, true)).toBeNull();
   });
 });
+
+describe('who may leave a deployment', () => {
+  const byName = (extra) => ({ organisation_id: 1, via_team_id: null, requested: false, self_added: null, ...extra });
+  it('is whoever is on it only by their own request or their own addition', () => {
+    expect(rules.leaveState([byName({ requested: true })])).toEqual({ canLeave: true });
+    expect(rules.leaveState([byName({ self_added: true })])).toEqual({ canLeave: true });
+    expect(rules.leaveState([byName({ self_added: false })])).toEqual({ canLeave: false, stayReason: 'added' });
+    expect(rules.leaveState([byName()])).toEqual({ canLeave: false, stayReason: 'added' });
+    expect(rules.leaveState([byName({ self_added: true }), byName({ organisation_id: 2 })]))
+      .toEqual({ canLeave: false, stayReason: 'added' });
+  });
+  it('is nobody a team or a whole organisation covers, even if they added it', () => {
+    const own = byName({ self_added: true });
+    expect(rules.leaveState([own, { ...own, via_team_id: 5, via_team_name: 'Liaison' }]))
+      .toEqual({ canLeave: false, stayReason: 'team', stayTeam: 'Liaison' });
+    expect(rules.leaveState([own, { ...own, via_team_id: 1 }]))
+      .toEqual({ canLeave: false, stayReason: 'organisation' });
+  });
+});

@@ -567,6 +567,18 @@ describe('leaving a deployment yourself', () => {
     expect(await state('dan')).toEqual([false, 'team']);
   });
 
+  it('is for people who added themselves, until someone else adds them too', async () => {
+    const id = await createCanada();
+    const addGina = async (by) => deployments.addAddition(by, id, { organisationId: ids.Police, userId: ids.gina });
+    await addGina(await actor('gina', true));
+    expect(await state('gina')).toEqual([true, undefined]);
+    await deployments.leave(await actor('gina'), id);
+    expect(await members(id)).toEqual([]);
+    await addGina(await actor('gina', true));
+    await addGina(await actor('paula'));
+    expect(await state('gina')).toEqual([false, 'added']);
+    await expect(deployments.leave(await actor('gina'), id)).rejects.toMatchObject({ status: 403 });
+  });
   it('lets a waiting request be withdrawn, only by its owner', async () => {
     const id = await createCanada();
     await ask('pat', id);
