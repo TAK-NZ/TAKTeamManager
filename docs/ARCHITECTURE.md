@@ -73,7 +73,7 @@ Four features shipped with a full backend but no client UI, and were removed out
 
 ## Overseas Deployments
 
-With `DEPLOYMENT_CHANNELS_ENABLED=true`, a channel `Overseas - <Country>` (Authentik group `tak_Overseas - <Country>`) can exist for each country except New Zealand. The eleven Pacific countries in `server/config/deployments.js` are **standing** (no end date, created by a Global Manager); every other country is **temporary** and needs an end date.
+With `DEPLOYMENT_CHANNELS_ENABLED=true` (on in both `cdk.json` profiles), a channel `Overseas - <Country>` (Authentik group `tak_Overseas - <Country>`) can exist for each country except New Zealand. The eleven Pacific countries in `server/config/deployments.js` are **standing** (no end date, created by a Global Manager); every other country is **temporary** and needs an end date.
 
 - **Who does what.** An org admin (a direct admin of the Organisation itself, not of a Sub_Team) of a New Zealand Organisation, or a Global Manager, creates a temporary deployment. The creating Organisation owns it: its admins invite other Organisations (public ones only), change the end date and end it. Each participating Organisation's admins add their own people: a person, a team (access follows its membership) or the whole Organisation.
 - **Who is covered** is defined once, in `server/services/deploymentCoverage.js`: an active account, whose team chain contains both the adding Organisation and the added team (or who was added by name). Leaving the Organisation or being suspended removes access with no further action.

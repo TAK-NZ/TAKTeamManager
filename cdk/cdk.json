@@ -48,7 +48,7 @@
           "reminderDays": [60, 30, 7]
         },
         "deploymentChannels": {
-          "enabled": false,
+          "enabled": true,
           "reminderDays": [14, 3],
           "reviewIntervalDays": 365
         }
@@ -105,7 +105,7 @@
           "reminderDays": [60, 30, 7]
         },
         "deploymentChannels": {
-          "enabled": false,
+          "enabled": true,
           "reminderDays": [14, 3],
           "reviewIntervalDays": 365
         }

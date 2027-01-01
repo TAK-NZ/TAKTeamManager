@@ -96,8 +96,8 @@ export interface ContextEnvironmentConfig {
       reminderDays: number[];
     };
     /**
-     * Overseas deployment channels (the Deployments page and their Authentik groups). Off unless `enabled`;
-     * `--context deploymentChannelsEnabled=true` switches it on for one deploy. Every value is required
+     * Overseas deployment channels (the Deployments page and their Authentik groups). On in both
+     * cdk.json profiles; `--context deploymentChannelsEnabled=false` switches it off for one deploy. Every value is required
      * (`lib/utils/deployments.ts`).
      */
     deploymentChannels: {

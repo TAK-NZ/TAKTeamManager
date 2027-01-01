@@ -15,7 +15,7 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 
 ### v2026.12.20
 
-- :tada: Overseas deployments: a Deployments page for creating `Overseas - <Country>` channels, inviting organisations and adding their people, with the eleven Pacific countries as standing channels. Off by default (`DEPLOYMENT_CHANNELS_ENABLED`, `app.deploymentChannels.enabled` in cdk.json).
+- :tada: Overseas deployments: a Deployments page for creating `Overseas - <Country>` channels, inviting organisations and adding their people, with the eleven Pacific countries as standing channels. On in both cdk.json profiles (`app.deploymentChannels.enabled`, or `--context deploymentChannelsEnabled=false` to switch it off).
 - :tada: Members and organisations can ask to join a deployment; the right admin approves on the Tasks page or the deployment's page.
 - :tada: Temporary deployments end on their end date, with reminders to the owner 14 and 3 days before.
 - :tada: Once a year, organisations on a standing channel are emailed their list of people to check.
