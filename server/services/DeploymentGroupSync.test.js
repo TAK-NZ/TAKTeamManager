@@ -30,6 +30,8 @@ it('creates the group, then writes its members even while bulk reconcile is in d
   });
   expect(db.query).toHaveBeenCalledWith('UPDATE deployments SET group_id = $1 WHERE id = $2', ['uuid-1', 7]);
   expect(replaceGroupMembers).toHaveBeenCalledWith('uuid-1', ['11', '12'], { deploymentId: 7 }, { dryRun: false });
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining('array_append'), ['tak_Overseas - Tonga', ['11', '12']]);
+  expect(db.query).toHaveBeenCalledWith(expect.stringContaining('array_remove'), ['tak_Overseas - Tonga', ['11', '12']]);
 });
 
 it('adopts a group that already has the name', async () => {
@@ -52,4 +54,12 @@ it('reports an Authentik failure as a classified error', async () => {
   fetchWithTimeout.mockResolvedValueOnce({ ok: false, status: 503, statusText: 'Unavailable' });
 
   await expect(syncDeploymentGroup(7, { db: dbWith(row()) })).rejects.toMatchObject({ name: 'AuthentikApiError' });
+});
+
+it('leaves the cached groups alone when Authentik refuses the members', async () => {
+  replaceGroupMembers.mockRejectedValueOnce(new Error('refused'));
+  const db = dbWith(row('uuid-1'));
+
+  await expect(syncDeploymentGroup(7, { db })).rejects.toThrow('refused');
+  expect(db.query).toHaveBeenCalledTimes(1);
 });

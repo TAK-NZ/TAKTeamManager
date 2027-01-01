@@ -30,6 +30,7 @@ const { deleteAuditLogs } = require('../../database/testHelpers/auditLogCleanup'
 const deployments = require('./DeploymentService');
 const { membersOfDeployment, coverageOfUser } = require('./deploymentCoverage');
 const joinRequests = require('./DeploymentRequestService');
+const { mirrorGroupToCache } = require('./DeploymentGroupSync');
 const notices = require('./DeploymentNotices');
 
 let setupPool;
@@ -418,5 +419,30 @@ describe('yearly review of standing channels', () => {
       deployment_name: 'Overseas - Tonga', organisation_name: 'Police', people_list: 'dan\nlee'
     });
     expect(await members(id)).toEqual(pks('lee', 'dan'));
+  });
+});
+
+describe('the cached groups the Dashboard lists', () => {
+  it('gains and loses the channel with the group, leaving other groups alone', async () => {
+    await pool.query('DELETE FROM user_cache');
+    for (const name of ['pat', 'dan', 'fred']) {
+      await pool.query(
+        'INSERT INTO user_cache (authentik_id, username, email, groups) VALUES ($1, $2, $3, $4)',
+        [ids[`${name}.pk`], name, `${name}@example.org`,
+          name === 'dan' ? null : name === 'fred' ? ['tak_Overseas - Tonga', 'tak_Teams - Fire'] : ['tak_Teams - Police']]
+      );
+    }
+    const cached = async () => Object.fromEntries(
+      (await pool.query('SELECT username, groups FROM user_cache')).rows.map((r) => [r.username, r.groups])
+    );
+
+    await mirrorGroupToCache('tak_Overseas - Tonga', pks('pat', 'dan'));
+    await mirrorGroupToCache('tak_Overseas - Tonga', pks('pat', 'dan'));
+
+    expect(await cached()).toEqual({
+      pat: ['tak_Teams - Police', 'tak_Overseas - Tonga'],
+      dan: ['tak_Overseas - Tonga'],
+      fred: ['tak_Teams - Fire']
+    });
   });
 });

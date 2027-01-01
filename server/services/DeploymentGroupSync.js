@@ -55,6 +55,24 @@ async function ensureGroup(deployment) {
 }
 
 /**
+ * Bring the cached groups (`user_cache.groups`, what the Dashboard lists) in line with what was just written, rather
+ * than leaving them until the next Authentik sync. Run even when Authentik needed no change: a sync that read
+ * Authentik before the write can put the old list back, and the next run repairs it.
+ */
+async function mirrorGroupToCache(name, memberPks, db = pool) {
+  await db.query(
+    `UPDATE user_cache SET groups = array_remove(groups, $1::text)
+     WHERE $1::text = ANY(groups) AND NOT (authentik_id = ANY($2::text[]))`,
+    [name, memberPks]
+  );
+  await db.query(
+    `UPDATE user_cache SET groups = array_append(groups, $1::text)
+     WHERE authentik_id = ANY($2::text[]) AND NOT (COALESCE(groups, '{}') @> ARRAY[$1::text])`,
+    [name, memberPks]
+  );
+}
+
+/**
  * @param {number} deploymentId
  * @param {{refreshDescription?: boolean, db?: object}} [options]
  */
@@ -82,6 +100,7 @@ async function syncDeploymentGroup(deploymentId, { refreshDescription = false, d
   // A failed query throws here, before anything is written.
   const members = await membersOfDeployment(deployment.id, db);
   await replaceGroupMembers(groupId, members, { deploymentId }, { dryRun: false });
+  await mirrorGroupToCache(groupName(deployment.country_code, resolveChannelFolderSeparator()), members, db);
 }
 
-module.exports = { syncDeploymentGroup, ensureGroup, groupAttributes };
+module.exports = { syncDeploymentGroup, ensureGroup, groupAttributes, mirrorGroupToCache };
