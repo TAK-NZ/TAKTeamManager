@@ -13,6 +13,10 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
+### v2026.12.31
+- :rocket: The reason for denying an access request is no longer emailed to the requester. It is still recorded, and lines using `{{denial_reason}}` are removed from the email template
+- :bug: On phones, the member action buttons wrap onto two rows instead of running off the screen, and long email addresses wrap after the `@`
+
 ### v2026.12.30
 - :tada: Dashboard: a Sign-in methods card lists your passkeys, authenticator apps and recovery codes, with buttons that open Authentik to add one, and a link to rename or remove them
 

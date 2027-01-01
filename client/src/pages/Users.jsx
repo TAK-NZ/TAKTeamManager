@@ -7,6 +7,7 @@ import { NEVER_SEEN_LABEL } from '../components/DeviceListRow'
 import UserDevicesModal, { useDeviceManagementEnabled } from '../components/UserDevicesModal'
 import BulkImportUsersDialog from '../components/BulkImportUsersDialog'
 import MemberActions from '../components/MemberActions'
+import BreakableAddress from '../components/BreakableAddress'
 import MemberEditRow, {
   getInitialMemberEditForm,
   isValidMemberCallsignSuffix,
@@ -667,7 +668,7 @@ export default function Users({ user }) {
                       `avatar` field post-migration; it was decorative. */}
                   <div className="min-w-0">
                     <p className="font-medium text-gray-900 dark:text-gray-100 break-words">{targetUser.name}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 break-all">{targetUser.email}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 break-words"><BreakableAddress value={targetUser.email} /></p>
                   </div>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1">
                     {/* Callsign + the "TAK device certificates: N" count

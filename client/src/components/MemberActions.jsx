@@ -149,7 +149,9 @@ export default function MemberActions({
     : 'text-gray-400 dark:text-gray-600 cursor-not-allowed'
 
   return (
-    <div className="flex items-center justify-end space-x-3">
+    // A card is as narrow as a phone: seven boxes do not fit in one row, so four go in each. The columns are `auto`
+    // so that the boxes stay square (`grid-cols-4` would stretch them across the card).
+    <div className={isCard ? 'grid grid-cols-[repeat(4,auto)] justify-end gap-3' : 'flex items-center justify-end space-x-3'}>
       <button
         onClick={() => hasTeam && onEdit(member)}
         disabled={!hasTeam}
