@@ -221,10 +221,8 @@ const routes = {
   // (a statically-held identifier would satisfy `resolveAccess` outright
   // and bypass the row-scoped resolver entirely, matching every other
   // Team_Admin-scoped identifier's own comment in this file). The
-  // members-list GET reuses the existing 'channel:read' identifier
-  // instead, since it is read-only and 'channel:read' already sits in
-  // `roleDefaults.authenticated_user`.
-  'GET /api/channels/:channelId/members': ['channel:read'],
+  // members-list GET needs it too: it returns names and email addresses.
+  'GET /api/channels/:channelId/members': ['channel:manage'],
   'POST /api/channels/:channelId/members': ['channel:manage'],
   'DELETE /api/channels/:channelId/members/:userId': ['channel:manage'],
   // Bugfix (Channels tab has no edit action, and no way to add/edit a
