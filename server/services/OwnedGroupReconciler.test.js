@@ -616,3 +616,56 @@ describe('replaceGroupMembers: users Authentik no longer has', () => {
     await expect(reconciler.replaceGroupMembers('grp-uuid', ['10'])).rejects.toMatchObject({ classification: 'permanent' });
   });
 });
+
+describe('replaceGroupMembers: accounts recorded as orphaned', () => {
+  let bodies;
+  let lookups;
+  // `gone` are the pks Authentik answers 404 for when asked about one user.
+  const authentikHolds = (current, gone = []) => {
+    global.fetch = jest.fn().mockImplementation((url, options) => {
+      const user = url.match(/\/core\/users\/(\d+)\//);
+      if (user) {
+        const missing = gone.includes(Number(user[1]));
+        return Promise.resolve({ ok: !missing, status: missing ? 404 : 200 });
+      }
+      return Promise.resolve((options?.method ?? 'GET') === 'GET' ? groupDetail(current) : { ok: true, status: 200 });
+    });
+    bodies = () => global.fetch.mock.calls.filter(([, o]) => o?.method === 'PATCH').map(([, o]) => JSON.parse(o.body).users);
+    lookups = () => global.fetch.mock.calls.filter(([url]) => url.includes('/core/users/')).length;
+  };
+  beforeEach(() => {
+    mockDryRun.mockReturnValue(false);
+    delete process.env.AUTHENTIK_SYNC_IGNORED_USERNAME_PREFIXES;
+    mockQuery.mockResolvedValue({ rows: [{ pk: '474' }] });
+  });
+
+  it('leaves out one that Authentik no longer has, and asks about it only once', async () => {
+    authentikHolds([{ pk: 10, username: 'a' }], [474]);
+    await reconciler.replaceGroupMembers('grp-1', ['10', '11', '474']);
+    await reconciler.replaceGroupMembers('grp-2', ['10', '12', '474']);
+    expect(bodies()).toEqual([[10, 11], [10, 12]]);
+    expect(lookups()).toBe(1);
+    // Only the people not already in the group are looked up.
+    expect(mockQuery.mock.calls[0][1]).toEqual([['11', '474']]);
+  });
+
+  it('keeps one that Authentik still has: they were marked wrongly', async () => {
+    authentikHolds([]);
+    await reconciler.replaceGroupMembers('grp-uuid', ['11', '474']);
+    expect(bodies()).toEqual([[11, 474]]);
+  });
+
+  it('does not look up someone who is already in the group', async () => {
+    authentikHolds([{ pk: 474, username: 'b' }], [474]);
+    await reconciler.replaceGroupMembers('grp-uuid', ['11', '474']);
+    expect(bodies()).toEqual([[11, 474]]);
+    expect(lookups()).toBe(0);
+  });
+
+  it('writes the group as asked when the check fails', async () => {
+    authentikHolds([]);
+    mockQuery.mockRejectedValue(new Error('db down'));
+    await reconciler.replaceGroupMembers('grp-uuid', ['10']);
+    expect(bodies()).toEqual([[10]]);
+  });
+});
