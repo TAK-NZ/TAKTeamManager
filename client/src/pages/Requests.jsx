@@ -10,6 +10,7 @@ import { filterDevicesNeedingRenewal } from '../utils/expiryWarning'
 import { startVisibilityPausedRefresh } from '../utils/visibilityPausedRefresh'
 import EnrollmentView from './EnrollmentView'
 import DeploymentRequests from '../components/DeploymentRequests'
+import JointChannelApprovals from '../components/JointChannelApprovals'
 
 // Requirement 11.11/11.12: pure helper computing the initial per-request
 // "Callsign Suffix" input value map from a `GET /api/requests/pending`
@@ -71,6 +72,7 @@ export default function Requests({ user }) {
   const [denyingRequestId, setDenyingRequestId] = useState(null)
   const [denialReason, setDenialReason] = useState('')
   const [deploymentRequestCount, setDeploymentRequestCount] = useState(0)
+  const [jointApprovalCount, setJointApprovalCount] = useState(0)
 
   // cert-expiry-notifications Requirement 7.3(a): the current viewer's own
   // devices needing renewal, visible to every user regardless of admin
@@ -293,6 +295,7 @@ export default function Requests({ user }) {
       </div>
 
       <DeploymentRequests onCount={setDeploymentRequestCount} />
+      <JointChannelApprovals onCount={setJointApprovalCount} />
 
       {/* cert-expiry-notifications Requirement 7.3(a): the current viewer's
           own devices needing renewal. Visible to every user; rendered
@@ -430,7 +433,7 @@ export default function Requests({ user }) {
       )}
 
       {requests.length === 0 ? (
-        deploymentRequestCount === 0 && <div className="card text-center py-12">
+        deploymentRequestCount === 0 && jointApprovalCount === 0 && <div className="card text-center py-12">
           <ClockIcon className="h-12 w-12 text-gray-400 dark:text-gray-500 mx-auto mb-4" />
           <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-2">No pending requests</h3>
           <p className="text-gray-500 dark:text-gray-400">

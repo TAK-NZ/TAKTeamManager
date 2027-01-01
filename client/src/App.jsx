@@ -18,6 +18,8 @@ import RequestAccess from './pages/RequestAccess'
 import GlobalChannels from './pages/GlobalChannels'
 import Deployments from './pages/Deployments'
 import DeploymentDetail from './pages/DeploymentDetail'
+import JointChannels from './pages/JointChannels'
+import JointChannelDetail from './pages/JointChannelDetail'
 import Login from './pages/Login'
 import Admin from './pages/Admin'
 import AuditLogs from './pages/AuditLogs'
@@ -257,6 +259,8 @@ function App() {
           <Route path="/requests" element={<Navigate to="/tasks" replace />} />
           <Route path="/deployments" element={<Deployments />} />
           <Route path="/deployments/:deploymentId" element={<DeploymentDetail />} />
+          <Route path="/joint-channels" element={<JointChannels />} />
+          <Route path="/joint-channels/:channelId" element={<JointChannelDetail />} />
           <Route path="/global-channels" element={<GlobalChannels user={user} />} />
           <Route path="/admin" element={<Admin user={user} />} />
           <Route path="/audit-logs" element={<AuditLogs user={user} />} />

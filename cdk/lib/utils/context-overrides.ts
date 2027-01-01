@@ -103,6 +103,10 @@ export function applyContextOverrides(
         ...baseConfig.app.inactivitySuspension,
         enabled: contextBoolean(app, 'inactivitySuspensionEnabled', baseConfig.app.inactivitySuspension?.enabled ?? false)
       },
+      jointChannels: {
+        ...baseConfig.app.jointChannels,
+        enabled: contextBoolean(app, 'jointChannelsEnabled', baseConfig.app.jointChannels?.enabled ?? false)
+      },
       deploymentChannels: {
         ...baseConfig.app.deploymentChannels,
         enabled: contextBoolean(app, 'deploymentChannelsEnabled', baseConfig.app.deploymentChannels?.enabled ?? false)

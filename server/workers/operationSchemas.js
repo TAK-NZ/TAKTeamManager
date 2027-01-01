@@ -239,6 +239,15 @@ module.exports = {
     }
   },
 
+  // Joint channels: make one channel's Authentik group match who it covers.
+  sync_joint_channel_group: {
+    requiredFields: {
+      joint_channel_id: 'number'
+    },
+    optionalFields: {
+      refresh_description: 'boolean'
+    }
+  },
   // Overseas deployments: make one deployment's Authentik group match who it covers.
   sync_deployment_group: {
     requiredFields: {

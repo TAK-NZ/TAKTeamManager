@@ -42,17 +42,19 @@ async function authentik(kind, path, options = {}) {
 }
 
 /** Create the group, or adopt one already carrying its name (a retry after a crash, or a hand-made group). */
-async function ensureGroup(deployment) {
-  const name = groupName(deployment.country_code, resolveChannelFolderSeparator());
+async function ensureNamedGroup(name, attributes) {
   const found = await authentik('read', `/core/groups/?name=${encodeURIComponent(name)}&include_users=false`);
   const existing = (found.results || []).find((group) => group.name === name);
   if (existing) return existing.pk;
   const created = await authentik('write', '/core/groups/', {
     method: 'POST',
-    body: JSON.stringify({ name, attributes: groupAttributes(deployment) })
+    body: JSON.stringify({ name, attributes })
   });
   return created.pk;
 }
+
+const ensureGroup = (deployment) =>
+  ensureNamedGroup(groupName(deployment.country_code, resolveChannelFolderSeparator()), groupAttributes(deployment));
 
 /**
  * Bring the cached groups (`user_cache.groups`, what the Dashboard lists) in line with what was just written, rather
@@ -103,4 +105,4 @@ async function syncDeploymentGroup(deploymentId, { refreshDescription = false, d
   await mirrorGroupToCache(groupName(deployment.country_code, resolveChannelFolderSeparator()), members, db);
 }
 
-module.exports = { syncDeploymentGroup, ensureGroup, groupAttributes, mirrorGroupToCache };
+module.exports = { syncDeploymentGroup, ensureGroup, ensureNamedGroup, groupAttributes, mirrorGroupToCache, authentik };

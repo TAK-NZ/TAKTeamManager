@@ -11,6 +11,9 @@ const { REGION_CHANNEL_TIER_PREFIX, BCH_CHANNEL_CATEGORY_PREFIX } = require('../
 const { resolveChannelFolderSeparator } = require('../utils/channelFolderSeparator');
 const { isDeploymentChannelsEnabled } = require('../config/deployments');
 const { groupName: deploymentGroupName } = require('../utils/deploymentRules');
+const { isJointChannelsEnabled } = require('../config/jointChannels');
+const { groupName: jointGroupName } = require('../utils/jointChannelRules');
+const { groupDescription: jointGroupDescription } = require('../services/JointChannelGroupSync');
 const { LOCATION_SHARING_DESCRIPTION_SUFFIX } = require('../config/constants');
 const router = express.Router();
 
@@ -137,6 +140,13 @@ router.get('/descriptions', authenticateToken, authorize, async (req, res) => {
           deploymentGroupName(row.country_code, separator).slice('tak_'.length),
           `${row.description || 'Overseas deployment'}${LOCATION_SHARING_DESCRIPTION_SUFFIX}`
         );
+      }
+    }
+    // Joint channel groups likewise. Only the names among the caller's own groups are ever looked up.
+    if (isJointChannelsEnabled()) {
+      const jointResult = await pool.query('SELECT name, description FROM joint_channels');
+      for (const row of jointResult.rows) {
+        deploymentDescByName.set(jointGroupName(row.name, separator).slice('tak_'.length), jointGroupDescription(row));
       }
     }
 

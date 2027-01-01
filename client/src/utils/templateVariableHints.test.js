@@ -35,7 +35,11 @@ const KNOWN_KEYS = [
   'team_transfer_completed',
   'cert_expiry_self_digest',
   'cert_expiry_team_digest',
-  'mfa_reset'
+  'mfa_reset',
+  'joint_channel_invited',
+  'joint_channel_approval_request',
+  'joint_channel_invitation_declined',
+  'joint_channel_end_reminder'
 ]
 
 // True iff `key` is an own enumerable Template_Key of the hints map -- the

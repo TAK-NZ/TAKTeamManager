@@ -1,0 +1,23 @@
+import { ContextEnvironmentConfig } from '../stack-config';
+
+const positiveInteger = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0;
+
+/**
+ * The environment variables for joint channels, from `app.jointChannels` in cdk.json. The app (the pages) and the sync
+ * worker (the Authentik groups) both need them. Every value is required: a missing or invalid one fails the synth naming it.
+ */
+export function jointChannelEnvironment(
+  settings: ContextEnvironmentConfig['app']['jointChannels'] | undefined
+): Record<string, string> {
+  const key = 'app.jointChannels';
+  if (!settings) throw new Error(`${key} is missing in cdk.json`);
+  const { enabled, reminderDays } = settings;
+  if (typeof enabled !== 'boolean') throw new Error(`${key}.enabled must be true or false in cdk.json`);
+  if (!Array.isArray(reminderDays) || reminderDays.length === 0 || !reminderDays.every(positiveInteger)) {
+    throw new Error(`${key}.reminderDays must be a list of positive whole numbers in cdk.json`);
+  }
+  return {
+    JOINT_CHANNELS_ENABLED: String(enabled),
+    JOINT_CHANNEL_REMINDER_DAYS: reminderDays.join(',')
+  };
+}

@@ -149,6 +149,10 @@ const InactivityJob = require('../services/InactivityJob');
 // safe to start unconditionally here.
 const OwnedGroupSweepJob = require('../services/OwnedGroupSweepJob');
 const DeploymentJob = require('../services/DeploymentJob');
+const JointChannelJob = require('../services/JointChannelJob');
+const { syncJointChannelGroup } = require('../services/JointChannelGroupSync');
+const { jointCoverageOfUser } = require('../services/jointChannelCoverage');
+const { isJointChannelsEnabled } = require('../config/jointChannels');
 const TakGroupRefreshJob = require('../services/TakGroupRefreshJob');
 const takGroupRefreshQueue = require('../services/TakGroupRefreshQueue');
 const { getTakGroupRefreshDelaySeconds } = require('../config/takGroupRefresh');
@@ -543,6 +547,7 @@ class SyncWorker {
     // its `start()` self-gates on the sweep + reconcile flags.
     this.ownedGroupSweepJob = new OwnedGroupSweepJob();
     this.deploymentJob = new DeploymentJob();
+    this.jointChannelJob = new JointChannelJob();
 
     // cert-expiry-notifications Requirement 5 (task 6.2): constructed
     // unconditionally (like every other job above) -- opens no timer,
@@ -668,6 +673,7 @@ class SyncWorker {
     // unconditional (matching the retention/expiry jobs' self-gating shape).
     this.ownedGroupSweepJob.start();
     this.deploymentJob.start();
+    this.jointChannelJob.start();
 
     // cert-expiry-notifications Requirement 5.2/5.3/5.4 (task 6.2): the
     // job's own `start()` re-checks BOTH `CERT_EXPIRY_NOTIFICATIONS_ENABLED`
@@ -831,6 +837,7 @@ class SyncWorker {
     // other scheduled jobs.
     this.ownedGroupSweepJob.stop();
     this.deploymentJob.stop();
+    this.jointChannelJob.stop();
     this.takGroupRefreshJob.stop();
 
     // cert-expiry-notifications Requirement 5 (task 6.2): stopped
@@ -1257,6 +1264,9 @@ class SyncWorker {
         await this.deleteBchServiceAccount(payload);
         break;
         
+      case 'sync_joint_channel_group':
+        await this.syncJointChannelGroupOperation(payload);
+        break;
       case 'sync_deployment_group':
         await this.syncDeploymentGroupOperation(payload);
         break;
@@ -2141,6 +2151,14 @@ class SyncWorker {
   // legitimate "no tier" case, and is treated as a permanent failure
   // rather than silently falling back to the old untiered `tak_Regions`
   // name.
+  /** Make one joint channel's Authentik group match the people the channel covers. */
+  async syncJointChannelGroupOperation(payload) {
+    await syncJointChannelGroup(payload.joint_channel_id, {
+      refreshDescription: payload.refresh_description === true,
+      db: this.pool
+    });
+  }
+
   /** Make one deployment's Authentik group match the people the deployment covers. */
   async syncDeploymentGroupOperation(payload) {
     await syncDeploymentGroup(payload.deployment_id, {
@@ -4289,7 +4307,18 @@ class SyncWorker {
       coveredGroupIds = [...new Set(coverage.map((row) => row.group_id).filter(Boolean))];
     }
 
+    // Joint channel groups, in the same way.
+    let jointGroupIds = [];
+    let coveredJointGroupIds = [];
+    if (isJointChannelsEnabled()) {
+      const groups = await this.pool.query('SELECT group_id FROM joint_channels WHERE group_id IS NOT NULL');
+      jointGroupIds = groups.rows.map((row) => row.group_id);
+      const coverage = await jointCoverageOfUser(payload.target_user_id, this.pool);
+      coveredJointGroupIds = [...new Set(coverage.map((row) => row.group_id).filter(Boolean))];
+    }
+
     const managedGroupIds = new Set([
+      ...jointGroupIds,
       ...bchReadGroupIds,
       ...responseGroupIds,
       ...coordinationGroupIds,
@@ -4302,7 +4331,8 @@ class SyncWorker {
       ...bchReadGroupIds,
       ...(responseChannelAccess ? responseGroupIds : []),
       ...(coordinationChannelAccess ? coordinationGroupIds : []),
-      ...coveredGroupIds
+      ...coveredGroupIds,
+      ...coveredJointGroupIds
     ];
 
     // Current: the user's actual Authentik group memberships, fetched

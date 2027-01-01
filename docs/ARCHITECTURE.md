@@ -84,6 +84,21 @@ With `DEPLOYMENT_CHANNELS_ENABLED=true` (on in both `cdk.json` profiles), a chan
 - **Standing review.** Every `app.deploymentChannels.reviewIntervalDays` days, each Organisation on a standing channel gets the list of its people by email. Nothing is removed automatically.
 - **Tables.** `deployment_join_requests`, `deployments`, `deployment_organisations`, `deployment_additions`. A closed temporary deployment keeps its row and empty group, and creating the country again reopens it under the new owner.
 
+## Joint Channels
+
+With `JOINT_CHANNELS_ENABLED=true`, organisations can share a private, time-limited channel `Joint - <name>` (Authentik group `tak_Joint - <name>`) that the others do not see.
+
+- **Unlisted.** Global Managers, the admins of the organisations on a channel and the people it covers are the only ones it exists for. Every route naming it answers 404 to anyone else, and there are no requests to join.
+- **Who does what.** An org admin of a New Zealand Organisation, or a Global Manager, creates one and it owns it. The owner invites (public organisations only; a private one creates the channel and invites), changes the end date, removes an organisation and ends the channel. Each organisation's admins add their own people or teams, never the whole organisation, and any organisation can leave. If the owner leaves, the New Zealand organisation staying longest takes over; the channel closes with the last one.
+- **Approval.** A new organisation sees the callsigns and positions of everyone on the channel, so on a channel with people it stays invited until every organisation with people there (other than the one inviting) approves. One decline drops the invitation. Who has to answer is worked out each time, so an organisation that adds its first people meanwhile is asked too (`server/utils/jointChannelRules.js`).
+- **Private teams.** Adding a private team, a team with one below it, or a person in one needs a confirmation that names what the others will see.
+- **End date.** Required, at most 12 months from the day it is set. It can be extended any number of times until the channel ends; an ended channel cannot be reopened. The channel covers its whole end date. Admins of every organisation on it are reminded on the days in `app.jointChannels.reminderDays`.
+- **Names are never reused**, because Data Sync missions and data packages belong to a group on TAK Server.
+- **Groups.** `sync_joint_channel_group` creates the group and replaces its members; `JointChannelJob` repeats this every five minutes. Who is covered is defined once, in `server/services/jointChannelCoverage.js`.
+- **Tables.** `joint_channels`, `joint_channel_organisations`, `joint_channel_additions`, `joint_channel_invitations`, `joint_channel_approvals`. Separate from the deployment tables, so that no deployment query can see a joint channel.
+
+This hides a channel from other organisations in Team Manager and TAK. It is not a classified system: Global Managers, and whoever administers Authentik or TAK Server, can see it.
+
 ## Authorization Architecture
 
 `server/config/permissions.registry.js` maps `"${METHOD} ${fullPath}"` to a required permission identifier (or identifiers), plus `roleDefaults` (`global_manager: ['*']`, `authenticated_user: [...]`). `server/middleware/authorize.js` is mounted **per route** (`authenticateToken, authorize`), never globally — `req.route` is undefined at router-mount time, so a global mount would silently authorize everything.

@@ -102,6 +102,7 @@ function buildTestApp() {
   app.use('/api/operations', require('../routes/operations'));
   app.use('/api/global-channels', require('../routes/globalChannels'));
   app.use('/api/deployments', require('../routes/deployments'));
+  app.use('/api/joint-channels', require('../routes/jointChannels'));
   app.use('/api/audit-logs', require('../routes/auditLogs'));
   app.use('/api/settings', require('../routes/settings'));
   app.use('/api/communications', require('../routes/communications'));

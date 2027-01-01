@@ -102,6 +102,16 @@ export interface ContextEnvironmentConfig {
       reminderDays: number[];
     };
     /**
+     * Joint channels: private, time-limited channels shared between organisations. Every value is required
+     * (`lib/utils/joint-channels.ts`).
+     */
+    jointChannels: {
+      /** On in both cdk.json profiles; `--context jointChannelsEnabled=false` switches it off for one deploy. */
+      enabled: boolean;
+      /** How many days before a joint channel's end date its organisations' admins are reminded. */
+      reminderDays: number[];
+    };
+    /**
      * Overseas deployment channels (the Deployments page and their Authentik groups). On in both
      * cdk.json profiles; `--context deploymentChannelsEnabled=false` switches it off for one deploy. Every value is required
      * (`lib/utils/deployments.ts`).

@@ -53,6 +53,8 @@ const DeviceManagementService = require('../services/DeviceManagementService');
 const DeploymentService = require('../services/DeploymentService');
 const deploymentRules = require('../utils/deploymentRules');
 const DeploymentRequestService = require('../services/DeploymentRequestService');
+const JointChannelService = require('../services/JointChannelService');
+const jointChannelRules = require('../utils/jointChannelRules');
 
 /**
  * Requirement 13.7: "IF a request to the App fails authorization (403) or
@@ -297,6 +299,18 @@ async function resolveDeploymentPeople(req) {
 }
 
 const rowScopedResolvers = {
+  'joint_channel:create': async (req) => jointChannelRules.canCreate(await deploymentActor(req)),
+  'joint_channel:access': async (req) => {
+    const [actor, channel, participants] = await Promise.all([
+      deploymentActor(req),
+      JointChannelService.findChannel(Number(req.params.channelId) || 0),
+      JointChannelService.participantIds(Number(req.params.channelId) || 0)
+    ]);
+    return Boolean(channel) && jointChannelRules.canSee(actor, participants);
+  },
+  'joint_channel:decide': async (req) => Boolean(await JointChannelService.findDecision(
+    await deploymentActor(req), Number(req.params.invitationId) || 0, Number(req.body?.organisationId)
+  )),
   'deployment:request:decide': async (req) => {
     const [actor, request] = await Promise.all([
       deploymentActor(req),
@@ -1167,7 +1181,7 @@ const rowScopedResolvers = {
  * permission, when the OTHER permission is the one that actually failed)
  * continues to respond 403 unchanged.
  */
-const PERMISSION_DENIALS_MAPPED_TO_404 = new Set(['team:read']);
+const PERMISSION_DENIALS_MAPPED_TO_404 = new Set(['team:read', 'joint_channel:access', 'joint_channel:decide']);
 
 /**
  * Determines whether every permission identifier required by a registry

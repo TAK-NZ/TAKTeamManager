@@ -54,7 +54,7 @@ async function sendToEach(recipients, templateKey, variables, mailer) {
       }, { targetUserId: recipient.id });
       sent += 1;
     } catch (error) {
-      logger.error({ err: error, templateKey, userId: recipient.id }, 'Could not send a deployment email');
+      logger.error({ err: error, templateKey, userId: recipient.id }, 'Could not send a channel email');
     }
   }
   return sent;

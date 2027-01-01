@@ -94,6 +94,18 @@ const auditCoverage = {
   'POST /api/requests/:requestId/approve': { action: 'request.approve' },
   'POST /api/requests/:requestId/deny': { action: 'request.deny' },
 
+  // ---- jointChannels.js ----
+  'POST /api/joint-channels': { action: 'joint_channel.create' },
+  'PATCH /api/joint-channels/:channelId': { action: 'joint_channel.update' },
+  'POST /api/joint-channels/:channelId/end': { action: 'joint_channel.end' },
+  'POST /api/joint-channels/:channelId/invitations': { action: 'joint_channel.invite_organisation' },
+  'DELETE /api/joint-channels/:channelId/invitations/:invitationId': { action: 'joint_channel.withdraw_invitation' },
+  'DELETE /api/joint-channels/:channelId/organisations/:teamId': { action: 'joint_channel.remove_organisation' },
+  'POST /api/joint-channels/:channelId/additions': { action: 'joint_channel.add_people' },
+  'DELETE /api/joint-channels/:channelId/additions/:additionId': { action: 'joint_channel.remove_people' },
+  'POST /api/joint-channels/approvals/:invitationId/approve': { action: 'joint_channel.invitation_approve' },
+  'POST /api/joint-channels/approvals/:invitationId/decline': { action: 'joint_channel.invitation_decline' },
+
   // ---- deployments.js ----
   'POST /api/deployments': { action: 'deployment.create' },
   'POST /api/deployments/seed-standing': { action: 'deployment.seed_standing' },

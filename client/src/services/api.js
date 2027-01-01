@@ -450,6 +450,25 @@ export const deploymentsAPI = {
   declineRequest: (requestId) => api.post(`/deployments/requests/${requestId}/decline`),
 };
 
+export const jointChannelsAPI = {
+  overview: () => api.get('/joint-channels'),
+  nav: () => api.get('/joint-channels/nav'),
+  detail: (id) => api.get(`/joint-channels/${id}`),
+  options: () => api.get('/joint-channels/options'),
+  create: (data) => api.post('/joint-channels', data),
+  update: (id, data) => api.patch(`/joint-channels/${id}`, data),
+  end: (id) => api.post(`/joint-channels/${id}/end`),
+  invite: (id, teamId) => api.post(`/joint-channels/${id}/invitations`, { teamId }),
+  withdrawInvitation: (id, invitationId) => api.delete(`/joint-channels/${id}/invitations/${invitationId}`),
+  removeOrganisation: (id, teamId) => api.delete(`/joint-channels/${id}/organisations/${teamId}`),
+  candidates: (id, organisationId) => api.get(`/joint-channels/${id}/candidates`, { params: { organisationId } }),
+  addAddition: (id, data) => api.post(`/joint-channels/${id}/additions`, data),
+  removeAddition: (id, additionId) => api.delete(`/joint-channels/${id}/additions/${additionId}`),
+  approvals: () => api.get('/joint-channels/approvals'),
+  approve: (invitationId, organisationId) => api.post(`/joint-channels/approvals/${invitationId}/approve`, { organisationId }),
+  decline: (invitationId, organisationId) => api.post(`/joint-channels/approvals/${invitationId}/decline`, { organisationId }),
+};
+
 export const globalChannelsAPI = {
   getBchChannels: () => api.get('/global-channels/bch'),
   getRegionChannels: () => api.get('/global-channels/region'),
