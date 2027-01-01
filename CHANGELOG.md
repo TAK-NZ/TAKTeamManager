@@ -15,7 +15,7 @@ Versions before v2026.12.0 were reconstructed from the git history. A version ho
 
 ### v2026.12.19
 
-- :rocket: Demo Deployment switches on the inactive-account reminders and suspension (`--context inactivitySuspensionEnabled=true`). It stays off everywhere else
+- :rocket: The inactive-account reminders and suspension are on in the `prod` profile, and Demo Deployment switches them on too (`--context inactivitySuspensionEnabled=true`). The `dev-test` profile stays off
 - :bug: The inactive-account list counts the day Team Manager made an account's record only when the account has no sign-in, device connection or unsuspension. Counting it always hid every account whose record was newer than the limit
 - :white_check_mark: A real-Postgres test with records newer than the activity
 
