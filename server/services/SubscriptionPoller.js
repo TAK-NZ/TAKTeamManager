@@ -660,8 +660,7 @@ class SubscriptionPoller {
    *
    * Inserting from a SELECT over `tak_devices` (rather than the raw candidate
    * strings) means only client_uids that are REAL, non-revoked device rows are
-   * recorded -- so the DAU read can always resolve each recorded client_uid
-   * back to a user via `tak_devices.user_id`.
+   * recorded.
    *
    * @param {Array<string>} clientUids the reported uid's Candidate_Client_Uids.
    * @returns {Promise<{rowCount: number}>}
@@ -669,12 +668,17 @@ class SubscriptionPoller {
   async recordDailyActivity(clientUids) {
     const displayTimezone = process.env.DISPLAY_TIMEZONE || 'Pacific/Auckland';
     return this.pool.query(
-      `INSERT INTO device_daily_activity (day, client_uid)
-       SELECT (now() AT TIME ZONE $2)::date, d.client_uid
+      // The owner is copied here: DeviceSync deletes the Device's row once it has no live certificate, and the day it
+      // was active must still count. A row first written before the Device was matched to a user is filled in later.
+      `INSERT INTO device_daily_activity (day, client_uid, user_id, is_team_device)
+       SELECT (now() AT TIME ZONE $2)::date, d.client_uid, u.id, u.is_team_device
          FROM tak_devices d
+         LEFT JOIN users u ON u.id = d.user_id
         WHERE d.client_uid = ANY($1::text[])
           AND d.revoked = false
-       ON CONFLICT (day, client_uid) DO NOTHING`,
+       ON CONFLICT (day, client_uid) DO UPDATE
+          SET user_id = EXCLUDED.user_id, is_team_device = EXCLUDED.is_team_device
+        WHERE device_daily_activity.user_id IS NULL AND EXCLUDED.user_id IS NOT NULL`,
       [clientUids, displayTimezone]
     );
   }
