@@ -98,6 +98,7 @@ export function applyContextOverrides(
       deviceManagementEnabled: contextBoolean(app, 'deviceManagementEnabled', baseConfig.app.deviceManagementEnabled),
       offlineMapsEnabled: contextBoolean(app, 'offlineMapsEnabled', baseConfig.app.offlineMapsEnabled),
       cloudtakSessionsEnabled: contextBoolean(app, 'cloudtakSessionsEnabled', baseConfig.app.cloudtakSessionsEnabled ?? false),
+      takGroupRefreshDelaySeconds: contextNumber(app, 'takGroupRefreshDelaySeconds', baseConfig.app.takGroupRefreshDelaySeconds as number),
       inactivitySuspension: {
         ...baseConfig.app.inactivitySuspension,
         enabled: contextBoolean(app, 'inactivitySuspensionEnabled', baseConfig.app.inactivitySuspension?.enabled ?? false)

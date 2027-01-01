@@ -79,7 +79,6 @@ router.post('/', authenticateToken, authorize, [
   body('countryCode').isString().isLength({ min: 3, max: 3 }).withMessage('Choose a country'),
   body('endsAt').optional({ nullable: true }).isString(),
   text(),
-  body('listed').optional().isBoolean().toBoolean(),
   body('ownerTeamId').optional({ nullable: true }).isInt({ min: 1 }).toInt(),
   body('invite').optional().isArray({ max: 100 }),
   body('invite.*').isInt({ min: 1 }).withMessage('Choose an organisation').toInt()
@@ -98,9 +97,7 @@ router.get('/:deploymentId/candidates', authenticateToken, authorize, [
 
 router.patch('/:deploymentId', authenticateToken, authorize, [
   id('deploymentId'),
-  body('endsAt').optional().isString(),
   text(),
-  body('listed').optional().isBoolean().toBoolean(),
   body('ownerTeamId').optional({ nullable: true }).isInt({ min: 1 }).toInt()
 ], handle((req, actor) => deployments.update(actor, req.params.deploymentId, req.body), { action: 'deployment.update' }));
 
@@ -110,6 +107,13 @@ router.post('/:deploymentId/end', authenticateToken, authorize, [id('deploymentI
 router.post('/:deploymentId/organisations', authenticateToken, authorize, [id('deploymentId'), teamId('teamId')],
   handle((req, actor) => deployments.invite(actor, req.params.deploymentId, req.body.teamId),
     { action: 'deployment.invite_organisation' }));
+
+router.patch('/:deploymentId/organisations/:teamId', authenticateToken, authorize, [
+  id('deploymentId'),
+  id('teamId'),
+  body('endsAt').isString().withMessage('Choose an end date')
+], handle((req, actor) => deployments.setEndDate(actor, req.params.deploymentId, req.params.teamId, req.body.endsAt),
+  { action: 'deployment.set_end_date' }));
 
 router.delete('/:deploymentId/organisations/:teamId', authenticateToken, authorize, [id('deploymentId'), id('teamId')],
   handle((req, actor) => deployments.removeOrganisation(actor, req.params.deploymentId, req.params.teamId),

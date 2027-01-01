@@ -13,9 +13,21 @@
 
 Versions before v2026.12.0 were reconstructed from the git history. A version holds the commits up to and including the one that set it in `package.json`. v1.0.0 is everything before the move to calendar versions.
 
-### v2026.12.22
-
+### Unreleased
+- :rocket: **Demo reads the TAK Server admin certificate with the per-stack keystore passphrase.** The Demo deployment no longer sets `takLegacyKeystorePass=true`. Deploy it only after the Demo TAK Server has its new PKI (TAK-NZ/tak-infra#224).
 - :rocket: The inactive-account reminders and suspension are on in the `prod` profile, and Demo Deployment switches them on too (`--context inactivitySuspensionEnabled=true`). The `dev-test` profile stays off
+
+### v2026.12.23
+
+- :rocket: A country's overseas channel is shared: each organisation has its own end date and can leave, and the channel closes when the last one has gone. Only a Global Manager can close it for everyone
+- :rocket: There are no unlisted deployments any more, so one organisation cannot block a country for the others
+
+### v2026.12.22
+- :rocket: A channel change now reaches a connected TAK client about 6 minutes after it is made: Team Manager asks TAK Server to re-read the person's groups once Authentik's LDAP has them. Needs device management; `app.takGroupRefreshDelaySeconds` in cdk.json, `0` switches it off.
+- :rocket: Custom channel members are checked to belong to the channel's team.
+- :rocket: Changing a custom channel member's permission or removing them, moving them to another team, and moving their team all take them out of every group of the channel they should no longer be in.
+- :rocket: A custom channel's member list is for the admins of its team and Global Managers.
+- :rocket: A team's channel list is for the people who can see the team.
 
 ### v2026.12.21
 

@@ -40,3 +40,12 @@ describe('dueReminder', () => {
     expect(rules.daysBetween('2027-09-25', '2027-09-28')).toBe(3);
   });
 });
+
+describe('who takes over from a departed owner', () => {
+  it('is the New Zealand organisation staying longest, never a foreign partner, and nobody on a standing channel', () => {
+    const remaining = [{ team_id: 3, country_code: 'TON' }, { team_id: 2, country_code: null }];
+    expect(rules.nextOwner(remaining, false)).toBe(2);
+    expect(rules.nextOwner([remaining[0]], false)).toBeNull();
+    expect(rules.nextOwner(remaining, true)).toBeNull();
+  });
+});

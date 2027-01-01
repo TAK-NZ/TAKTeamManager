@@ -156,7 +156,8 @@ describe('withJobLock', () => {
         'INACTIVITY',
         'OWNED_GROUP_SWEEP',
         'RETENTION_CLEANUP',
-        'SUBSCRIPTION_POLLER'
+        'SUBSCRIPTION_POLLER',
+        'TAK_GROUP_REFRESH'
       ].sort()
     );
   });

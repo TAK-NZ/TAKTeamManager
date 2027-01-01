@@ -11,9 +11,6 @@ name: Demo Deployment
 #   envType=dev-test                     the profile Demo runs
 #   stackName=<DEMO_STACK_NAME>          deploy as TAK-<name>-TAKTeamManager and import the demo account's
 #                                        TAK-<name>-BaseInfra exports, not the baked-in "Dev" name from cdk.json
-#   takLegacyKeystorePass=true           the Demo TAK Server still has its old PKI, with no per-stack keystore
-#                                        passphrase secret to import, so the admin P12 keeps the default
-#                                        passphrase. Remove it after the Demo flag day.
 #   useS3TAKTeamManagerConfigFile=true   the ECS task loads the ops-editable config file from S3
 #   inactivitySuspensionEnabled=true     accounts with no recent activity are emailed reminders, then suspended
 #                                        (docs/ARCHITECTURE.md, "Inactive accounts"). Off in cdk.json.
@@ -37,7 +34,6 @@ concurrency:
   cancel-in-progress: false
 env:
   CDK_CONTEXT: >-
-    --context takLegacyKeystorePass=true
     --context envType=dev-test
     --context stackName=${{ vars.DEMO_STACK_NAME }}
     --context useS3TAKTeamManagerConfigFile=true
